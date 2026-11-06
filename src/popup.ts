@@ -10,7 +10,6 @@ $<HTMLAnchorElement>('lic').href = t('licensePlamoFile');
 
 // [name, description, example (<t> = translated, <o> = kept in the original)], in the UI language
 const LEVELS = [1, 2, 3, 4, 5].map((i) => [t(`lv${i}`), t(`lv${i}Desc`), t(`lv${i}Ex`)]);
-const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 let st: State = { on: false, level: 3, tgt: 'ja' };
 const btns = LEVELS.map(([name], i) => {
@@ -28,7 +27,13 @@ function show() {
   btns.forEach((b, i) => b.classList.toggle('sel', i + 1 === st.level));
   const [, desc, ex] = LEVELS[st.level - 1];
   $('desc').textContent = desc; // the level's number is the highlighted button
-  $('sample').innerHTML = escHtml(t('example') + ex).replace(/&lt;(t|o)&gt;/g, '<mark class="$1">').replace(/&lt;\/[to]&gt;/g, '</mark>');
+  // "<t>…</t>" / "<o>…</o>" in the example become marks (built as nodes: the text is never parsed as HTML)
+  $('sample').replaceChildren(
+    ...(t('example') + ex).split(/(<[to]>.*?<\/[to]>)/).map((part) => {
+      const m = part.match(/^<([to])>(.*)<\/[to]>$/);
+      return m ? Object.assign(document.createElement('mark'), { className: m[1], textContent: m[2] }) : document.createTextNode(part);
+    }),
+  );
 }
 const save = () => (show(), chrome.storage.local.set(st));
 chrome.storage.local.get(st).then((r) => ((st = r as State), show(), refresh()));

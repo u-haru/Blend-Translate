@@ -1,14 +1,17 @@
-import { cpSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
+// Builds dist/chrome and dist/firefox: the same code, each with only the manifest keys and files
+// its browser uses (Firefox warns about Chrome's "offscreen" permission, Chrome about Firefox's keys).
 // OUTDIR / PLAMO_TEST_LEVEL: test builds that start with translation on (see content.ts)
 const OUT = process.env.OUTDIR ?? 'dist';
 // dist/ is what gets published: never with a test setting baked in
 if (OUT === 'dist' && process.env.PLAMO_TEST_LEVEL) throw new Error('PLAMO_TEST_LEVEL is for test builds: set OUTDIR too');
 rmSync(OUT, { recursive: true, force: true });
+const STAGE = `${OUT}/.stage`;
 const build = async (entrypoints: string[], format: 'esm' | 'iife') => {
   const r = await Bun.build({
     entrypoints,
-    outdir: OUT,
+    outdir: STAGE,
     target: 'browser',
     format,
     minify: true,
@@ -18,14 +21,34 @@ const build = async (entrypoints: string[], format: 'esm' | 'iife') => {
 };
 // sw.js: Chrome's service worker; bg.js: Firefox's background page (hosts the engine itself)
 await build(['src/content.ts', 'src/sw.ts', 'src/bg.ts', 'src/popup.ts'], 'iife');
-// the offscreen document bundles the engine, its WGSL shaders included as strings
+// Chrome's offscreen document hosts the engine, its WGSL shaders included as strings
 await build(['src/offscreen.ts'], 'esm');
 
-for (const f of ['manifest.json', 'content.css', 'popup.html', 'offscreen.html']) cpSync(`src/${f}`, `${OUT}/${f}`);
-cpSync('src/icons', `${OUT}/icons`, { recursive: true });
-cpSync('src/_locales', `${OUT}/_locales`, { recursive: true });
-// license texts ship with the extension (MIT requires the notice in every copy)
-cpSync('licenses', `${OUT}/licenses`, { recursive: true });
-cpSync('THIRD_PARTY_NOTICES.md', `${OUT}/THIRD_PARTY_NOTICES.md`);
+const manifest = JSON.parse(readFileSync('src/manifest.json', 'utf8'));
+const targets = {
+  chrome: {
+    files: ['sw.js', 'offscreen.js'],
+    pages: ['offscreen.html'],
+    manifest: { ...manifest, background: { service_worker: 'sw.js' }, browser_specific_settings: undefined },
+  },
+  firefox: {
+    files: ['bg.js'],
+    pages: [],
+    manifest: { ...manifest, background: { scripts: ['bg.js'] }, permissions: manifest.permissions.filter((p: string) => p !== 'offscreen') },
+  },
+};
+for (const [name, t] of Object.entries(targets)) {
+  const dir = `${OUT}/${name}`;
+  mkdirSync(dir, { recursive: true });
+  for (const f of ['content.js', 'popup.js', ...t.files]) cpSync(`${STAGE}/${f}`, `${dir}/${f}`);
+  for (const f of ['content.css', 'popup.html', ...t.pages]) cpSync(`src/${f}`, `${dir}/${f}`);
+  writeFileSync(`${dir}/manifest.json`, JSON.stringify(t.manifest, null, 2) + '\n');
+  cpSync('src/icons', `${dir}/icons`, { recursive: true });
+  cpSync('src/_locales', `${dir}/_locales`, { recursive: true });
+  // license texts ship with the extension (MIT requires the notice in every copy)
+  cpSync('licenses', `${dir}/licenses`, { recursive: true });
+  cpSync('THIRD_PARTY_NOTICES.md', `${dir}/THIRD_PARTY_NOTICES.md`);
+}
+rmSync(STAGE, { recursive: true });
 
-console.log(`built -> ${OUT}/`);
+console.log(`built -> ${OUT}/chrome, ${OUT}/firefox`);

@@ -16,13 +16,13 @@ Use the popup in the top-right toolbar to toggle translation on/off, change the 
 
 ```sh
 bun install
-bun run build    # → dist/
+bun run build    # → dist/chrome, dist/firefox
 ```
 
-The same `dist/` loads in both browsers:
+The same code is built twice, each with only the manifest keys and files its browser uses (Firefox warns about Chrome's `offscreen` permission, for example):
 
-- Chrome: open `chrome://extensions`, turn on Developer mode, click "Load unpacked", and select `dist/`
-- Firefox (141+): open `about:debugging#/runtime/this-firefox`, click "Load Temporary Add-on…", and select `dist/manifest.json` (temporary add-ons are removed when Firefox closes; a permanent install needs the add-on signed by Mozilla)
+- Chrome: open `chrome://extensions`, turn on Developer mode, click "Load unpacked", and select `dist/chrome/`
+- Firefox (142+): open `about:debugging#/runtime/this-firefox`, click "Load Temporary Add-on…", and select `dist/firefox/manifest.json` (temporary add-ons are removed when Firefox closes; a permanent install needs the add-on signed by Mozilla)
 
 The first time translation is turned on, the model is downloaded from HF and cached in OPFS.
 
@@ -40,7 +40,7 @@ The first time translation is turned on, the model is downloaded from HF and cac
 - `src/i18n.ts`, `src/_locales/{en,ja}` — UI strings (browser UI language, English otherwise)
 - `src/background.ts` — background logic for both browsers: starts the host on the first `init` (and at browser start when translation is on), injects the content script into tabs that were open before an install/update
   - Chrome: `sw.ts` (service worker, no DOM) hosts the model in an offscreen document (`offscreen.ts`)
-  - Firefox: `bg.ts` is a background page (`background.scripts` in the manifest; Chrome ignores it) and hosts the model itself
+  - Firefox: `bg.ts` is a background page (`background.scripts`, set by build.ts in the Firefox manifest) and hosts the model itself
 - `src/popup.*` — on/off, level, and target-language UI
 - `engine/` — the inference engine; `engine/SPEC.md` is the model math and the GPU conventions
   - `engine.ts` — greedy generation for up to 16 sequences at once. A submit runs the newest token of every generating sequence plus prompt tokens of new requests (up to 64 rows) through the 16 layers; sequences that get logits keep generating on the GPU for a few more steps (each step's argmax feeds the next step's embedding lookup). Submits are pipelined: the next one takes its tokens from the previous one's argmax on the GPU, and new requests join the next submit as soon as a slot is free, so neither the readback latency (`mapAsync`: ~3ms in Chrome, ~100ms in Firefox) nor arriving requests make the GPU wait
@@ -60,5 +60,5 @@ The first time translation is turned on, the model is downloaded from HF and cac
 ## ライセンス・プライバシー
 
 - 翻訳モデル: PLaMo 3 Translate 0.8B（PLaMo Community License、**Built with PLaMo**）。拡張には同梱せず、初回に Hugging Face から取得する。
-- 第三者ライセンス（llama.cpp / ggml の MIT ほか）: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。`licenses/` と一緒に `dist/` にも同梱される。
+- 第三者ライセンス（llama.cpp / ggml の MIT ほか）: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。`licenses/` と一緒に `dist/chrome`・`dist/firefox` にも同梱される。
 - プライバシーポリシー: [PRIVACY.md](PRIVACY.md)

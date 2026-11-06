@@ -386,12 +386,16 @@ function say(msg: string, frac: number, kind: string) {
   if (!pill) {
     const host = document.createElement('plm-pill'); // unknown tag: never scanned or styled by the page
     const root = host.attachShadow({ mode: 'closed' });
-    root.innerHTML = `<style>
+    const style = document.createElement('style');
+    style.textContent = `
       div{position:fixed;right:16px;bottom:16px;z-index:2147483647;pointer-events:none;overflow:hidden;
         font:500 13px/1.2 system-ui,sans-serif;color:#fff;background:#222d;border-radius:999px;padding:8px 14px;
         box-shadow:0 2px 10px #0004;transition:opacity .4s}
       .done{background:#1a7f37e6} .err{background:#b42318e6} .hide{opacity:0}
-      i{position:absolute;left:0;bottom:0;height:3px;background:#7cc4ff}</style><div><span></span><i></i></div>`;
+      i{position:absolute;left:0;bottom:0;height:3px;background:#7cc4ff}`;
+    const div = document.createElement('div');
+    div.append(document.createElement('span'), document.createElement('i'));
+    root.append(style, div);
     const box = root.querySelector('div')!;
     pill = { host, box, text: box.querySelector('span')!, bar: box.querySelector('i')! };
   }
