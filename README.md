@@ -43,5 +43,5 @@ In Chrome, open `chrome://extensions`, turn on Developer mode, click "Load unpac
 - At Lv3–5, inline elements are recreated as shallow clones: href and other attributes are kept, but listeners attached to the original element and children of the element (icons, images) are not. Everything is restored on OFF
 - Background tabs are translated once they are shown
 - Needs WebGPU; there is no CPU fallback
-- Chrome only for now: Firefox lacks `chrome.offscreen`. The engine itself runs in Firefox (its background page could host it), but slower: ~12ms per decode step against ~3ms in Chrome
-- Speed (RTX 5090, Chrome 157): a single request ~400 tok/s, 6 at once ~750–800 tok/s total; ready to translate ~2.4s after the offscreen document starts. Greedy output is token-for-token the same as native llama.cpp on the reference prompts
+- Chrome only for now: Firefox lacks `chrome.offscreen`. The engine itself runs in Firefox (its background page could host it): GPU work is as fast as in Chrome, but Firefox reports finished work on a ~100ms tick, so a request takes at least ~100ms (6 requests at once ~215 tok/s against ~880 in Chrome)
+- Speed (RTX 5090, Chrome 157): a single request ~450 tok/s, 6 at once ~880 tok/s total; ready to translate ~2.4s after the offscreen document starts. Greedy output is token-for-token the same as native llama.cpp on the reference prompts

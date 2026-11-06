@@ -35,6 +35,7 @@ async function main() {
   let outs: number[][] = [];
   let ms = 0, steps = 0;
   for (let r = 0; r < rep; r++) {
+    engine.stats.byN.clear(); // per-step stats of the last repetition only
     const before = engine.stats.steps;
     const t = performance.now();
     if (q.get('mode') === 'sequential') {

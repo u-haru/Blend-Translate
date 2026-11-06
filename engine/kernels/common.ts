@@ -35,21 +35,46 @@ export function grid(device: GPUDevice, workgroups: number): [number, number] {
 
 // A ring of 256-byte uniform slots, so one wrapper can be encoded many times in a pass with
 // different scalars. Write with `set(slot, values)`, bind with `binding(slot)`.
+//
+// With Uniforms.deferred (the engine sets it), set() only fills a CPU copy and Uniforms.flushAll()
+// uploads every changed range with one writeBuffer per instance just before the submit: a step sets
+// ~300 uniform slots, and a small writeBuffer costs ~1µs in Chrome but ~25µs in Firefox (~7ms a step).
 export class Uniforms {
+  static deferred = false;
+  private static pending = new Set<Uniforms>();
+  static flushAll() {
+    for (const u of Uniforms.pending) u.flush();
+    Uniforms.pending.clear();
+  }
+
   readonly buffer: GPUBuffer;
+  private cpu: ArrayBuffer;
+  private view: DataView;
+  private lo = Infinity;
+  private hi = 0;
   constructor(private device: GPUDevice, readonly slots: number, label = 'uniforms') {
     this.buffer = device.createBuffer({ label, size: slots * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.cpu = new ArrayBuffer(slots * 256);
+    this.view = new DataView(this.cpu);
   }
   set(slot: number, values: ArrayLike<number>, kinds: ('u32' | 'f32' | 'i32')[] = []) {
-    const b = new ArrayBuffer(Math.ceil((values.length * 4) / 16) * 16);
-    const v = new DataView(b);
+    const at = slot * 256, v = this.view;
     for (let i = 0; i < values.length; i++) {
       const k = kinds[i] ?? 'u32';
-      if (k === 'f32') v.setFloat32(i * 4, values[i], true);
-      else if (k === 'i32') v.setInt32(i * 4, values[i], true);
-      else v.setUint32(i * 4, values[i], true);
+      if (k === 'f32') v.setFloat32(at + i * 4, values[i], true);
+      else if (k === 'i32') v.setInt32(at + i * 4, values[i], true);
+      else v.setUint32(at + i * 4, values[i], true);
     }
-    this.device.queue.writeBuffer(this.buffer, slot * 256, b);
+    const end = at + Math.ceil((values.length * 4) / 16) * 16;
+    if (!Uniforms.deferred) return this.device.queue.writeBuffer(this.buffer, at, this.cpu, at, end - at);
+    this.lo = Math.min(this.lo, at);
+    this.hi = Math.max(this.hi, end);
+    Uniforms.pending.add(this);
+  }
+  private flush() {
+    if (this.hi > this.lo) this.device.queue.writeBuffer(this.buffer, this.lo, this.cpu, this.lo, this.hi - this.lo);
+    this.lo = Infinity;
+    this.hi = 0;
   }
   binding(slot: number, size = 256): GPUBufferBinding {
     return { buffer: this.buffer, offset: slot * 256, size };

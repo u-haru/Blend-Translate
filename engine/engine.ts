@@ -8,6 +8,7 @@
 import { AddRmsNorm } from './kernels/add_rms_norm';
 import { Argmax } from './kernels/argmax';
 import { Attention, KvWrite } from './kernels/attention';
+import { Uniforms } from './kernels/common';
 import { GetRowsQ4K } from './kernels/get_rows_q4k';
 import { MatVec, type Weight } from './kernels/matvec';
 import { Readback } from './kernels/readback';
@@ -25,10 +26,11 @@ export type EngineOptions = {
   dp4a?: boolean; // int8 matmul path (default: when the WGSL feature exists)
   // Steps per submit: after the first step (prompt and/or decode tokens), every sequence that got
   // logits keeps generating on the GPU, each step's argmax feeding the next step's embedding
-  // lookup. Default 4, or 8 where reading results back is slow (Firefox: ~100ms per readback).
+  // lookup. Default 4, or 16 where reading results back is slow (Firefox: ~100ms per readback).
   chain?: number;
   // Submits kept in flight while every sequence is generating, so the GPU never waits for a
-  // readback (default 2; deeper only adds steps computed past a sequence's end).
+  // readback (default 2, or 3 where readbacks are slow; deeper only adds steps computed past a
+  // sequence's end).
   depth?: number;
   device?: GPUDevice;
   onProgress?: (frac: number) => void; // weight upload
@@ -136,14 +138,18 @@ export class Engine {
 
   static async create(file: Blob, opts: EngineOptions = {}): Promise<Engine> {
     const device = opts.device ?? (await Engine.requestDevice());
+    Uniforms.deferred = true; // kernel parameters are uploaded once per submit (see common.ts)
     const model = await Model.load(device, file, opts.onProgress);
     const slots = opts.slots ?? 8;
     // capacity: the ids of the longest chain for every slot
     const cap = Math.max(64, 32 * slots);
-    const depth = opts.depth ?? 2;
-    const readbacks = Array.from({ length: depth }, () => new Readback(device, cap));
-    const readbackMs = await Engine.measureReadback(device, readbacks[0]);
-    const chain = opts.chain ?? (readbackMs > 20 ? 8 : 4);
+    // Firefox hands results back on a ~100ms tick: there, make each tick carry more steps
+    const probe = new Readback(device, cap);
+    const readbackMs = await Engine.measureReadback(device, probe);
+    const slow = readbackMs > 20;
+    const chain = opts.chain ?? (slow ? 16 : 4);
+    const depth = opts.depth ?? (slow ? 3 : 2);
+    const readbacks = [probe, ...Array.from({ length: depth - 1 }, () => new Readback(device, cap))];
     const dp4a = opts.dp4a ?? navigator.gpu.wgslLanguageFeatures.has('packed_4x8_integer_dot_product');
     return new Engine(device, model, readbacks, { slots, ctx: opts.ctx ?? 4096, maxBatch: opts.maxBatch ?? 64, dp4a, chain, depth, readbackMs });
   }
@@ -320,6 +326,7 @@ export class Engine {
     const count = chain * m;
     pass.end();
     rb.copy(enc, this.bids, 0, count);
+    Uniforms.flushAll(); // this submit's kernel parameters, one write per kernel wrapper
     d.queue.submit([enc.finish()]);
     const t1 = performance.now();
     // waits on mapAsync, so pending messages (new requests) get handled meanwhile
