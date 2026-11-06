@@ -1,8 +1,8 @@
-# Privacy Policy — PLaMo Mix Translate
+# Privacy Policy — Blend Translate
 
 _Last updated: 2026-11-06_
 
-**PLaMo Mix Translate does not collect, store on any server, or share any personal data.**
+**Blend Translate does not collect, store on any server, or share any personal data.**
 
 ## What the extension processes
 

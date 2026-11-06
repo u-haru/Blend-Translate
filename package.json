@@ -1,5 +1,5 @@
 {
-  "name": "plamo-mix-translate",
+  "name": "blend-translate",
   "devDependencies": {
     "@types/bun": "^1.4.4",
     "@types/chrome": "*",

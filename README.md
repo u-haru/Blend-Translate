@@ -1,4 +1,4 @@
-# PLaMo Mix Translate
+# Blend Translate
 
 A Chrome and Firefox MV3 extension for language learning that translates entirely in the browser. [PLaMo 3 Translate 0.8B](https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF) (Q4_K_M, 573MB) runs locally on WebGPU in the project's own engine (`engine/`: WGSL kernels, no llama.cpp or WASM). No server is used.
 

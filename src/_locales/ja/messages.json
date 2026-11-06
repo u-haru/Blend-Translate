@@ -1,7 +1,7 @@
 {
-  "extName": { "message": "PLaMo Mix Translate" },
+  "extName": { "message": "Blend Translate" },
   "extDesc": { "message": "語学学習向けに 5 段階で訳文と原文を混ぜる、端末内で動くページ翻訳。PLaMo 3 Translate 0.8B を WebGPU でブラウザ内実行。Built with PLaMo." },
-  "title": { "message": "PLaMo 学習翻訳" },
+  "title": { "message": "Blend Translate" },
   "level": { "message": "翻訳レベル" },
   "target": { "message": "翻訳先" },
   "thisPage": { "message": "このページ" },

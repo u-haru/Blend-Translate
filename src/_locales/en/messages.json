@@ -1,7 +1,7 @@
 {
-  "extName": { "message": "PLaMo Mix Translate" },
+  "extName": { "message": "Blend Translate" },
   "extDesc": { "message": "On-device translation with 5 mixing levels for language learning. Runs PLaMo 3 Translate 0.8B via WebGPU. Built with PLaMo." },
-  "title": { "message": "PLaMo Mix Translate" },
+  "title": { "message": "Blend Translate" },
   "level": { "message": "Mixing level" },
   "target": { "message": "Translate to" },
   "thisPage": { "message": "This page" },
