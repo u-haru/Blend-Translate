@@ -1,54 +1,152 @@
 {
-  "extName": { "message": "Blend Translate" },
-  "extDesc": { "message": "語学学習向けに 5 段階で訳文と原文を混ぜる、端末内で動くページ翻訳。PLaMo 3 Translate 0.8B を WebGPU でブラウザ内実行。Built with PLaMo." },
-  "title": { "message": "Blend Translate" },
-  "level": { "message": "翻訳レベル" },
-  "target": { "message": "翻訳先" },
-  "thisPage": { "message": "このページ" },
-  "model": { "message": "モデル（PLaMo 3 Translate 0.8B・端末内で実行）" },
-  "licensePlamo": { "message": "PLaMoライセンス" },
-  "licenseOss": { "message": "OSSライセンス" },
-  "licensePlamoFile": { "message": "licenses/PLaMo-Community-License-ja.txt" },
-  "example": { "message": "例: " },
-
-  "lv1": { "message": "少し" },
-  "lv1Desc": { "message": "原文のまま、難しい語句 25% を訳語に" },
-  "lv1Ex": { "message": "A browser extension for <t>オンデバイス翻訳</t> that lets you switch between five translation levels." },
-  "lv2": { "message": "半分" },
-  "lv2Desc": { "message": "原文ベース、語句の半分を訳語に" },
-  "lv2Ex": { "message": "A <t>ブラウザ拡張機能</t> for <t>オンデバイス翻訳</t> that lets you switch between five <t>翻訳レベル</t>." },
-  "lv3": { "message": "逆半分" },
-  "lv3Desc": { "message": "訳文ベース、語句の半分を原文のまま" },
-  "lv3Ex": { "message": "5段階の<o>translation levels</o>を切り替えられる、<o>on-device</o>の<o>browser extension</o>。" },
-  "lv4": { "message": "ほぼ訳" },
-  "lv4Desc": { "message": "訳文ベース、語句 25% を原文のまま" },
-  "lv4Ex": { "message": "5段階の翻訳レベルを切り替えられる、オンデバイスの<o>browser extension</o>。" },
-  "lv5": { "message": "全訳" },
-  "lv5Desc": { "message": "全文翻訳" },
-  "lv5Ex": { "message": "5段階の翻訳レベルを切り替えられる、オンデバイス翻訳のブラウザ拡張機能。" },
-
-  "starting": { "message": "起動中…" },
-  "stopped": { "message": "停止中（ONにすると起動）" },
-  "downloading": { "message": "ダウンロード中 $1%（初回のみ 573MB）" },
-  "loading": { "message": "読み込み中…" },
-  "error": { "message": "エラー: $1" },
-  "ready": { "message": "● 準備完了 · GPU (WebGPU)" },
-  "busy": { "message": " · 処理中 $1件" },
-  "errWebgpu": { "message": "WebGPU が使えません（$1）。ブラウザを再起動するか、WebGPU が有効か確認してください" },
-  "whyNoApi": { "message": "WebGPU が無効" },
-  "whyNoAdapter": { "message": "GPU アダプタを取得できない" },
-  "errVerify": { "message": "モデルファイルの検証に失敗しました（破損または改ざん）。ブラウザを再起動すると再ダウンロードします" },
-
-  "pagePreparing": { "message": "準備中…" },
-  "pageUnavailable": { "message": "このページでは使えません（ブラウザの内部ページなど）" },
-  "pageOff": { "message": "OFF" },
-  "pageTranslating": { "message": "翻訳中… $1 / $2 段落 · $3秒" },
-  "pageDone": { "message": "✓ 完了 $1段落 · $2秒" },
-  "pageFailed": { "message": " · $1件失敗" },
-  "pageNone": { "message": "翻訳する段落なし（スクロールすると続きを翻訳）" },
-
-  "pillDownload": { "message": "モデルをダウンロード中 $1%（初回のみ 573MB）" },
-  "pillLoading": { "message": "モデルを読み込み中…" },
-  "pillTranslating": { "message": "翻訳中… $1 / $2 段落" },
-  "pillDone": { "message": "✓ 翻訳完了 $1段落 · $2秒" }
+  "extName": {
+    "message": "Blend Translate"
+  },
+  "extDesc": {
+    "message": "語学学習向けに 5 段階で訳文と原文を混ぜる、端末内で動くページ翻訳。PLaMo 3 Translate 0.8B を WebGPU でブラウザ内実行。Built with PLaMo."
+  },
+  "title": {
+    "message": "Blend Translate"
+  },
+  "level": {
+    "message": "翻訳レベル"
+  },
+  "target": {
+    "message": "翻訳先"
+  },
+  "thisPage": {
+    "message": "このページ"
+  },
+  "model": {
+    "message": "モデル（PLaMo 3 Translate 0.8B・端末内で実行）"
+  },
+  "licensePlamo": {
+    "message": "PLaMoライセンス"
+  },
+  "licenseOss": {
+    "message": "OSSライセンス"
+  },
+  "licensePlamoFile": {
+    "message": "licenses/PLaMo-Community-License-ja.txt"
+  },
+  "example": {
+    "message": "例: "
+  },
+  "lv1": {
+    "message": "少し"
+  },
+  "lv1Desc": {
+    "message": "原文のまま、難しい語句 25% を訳語に"
+  },
+  "lv1Ex": {
+    "message": "A browser extension for <t>オンデバイス翻訳</t> that lets you switch between five translation levels."
+  },
+  "lv2": {
+    "message": "半分"
+  },
+  "lv2Desc": {
+    "message": "原文ベース、語句の半分を訳語に"
+  },
+  "lv2Ex": {
+    "message": "A <t>ブラウザ拡張機能</t> for <t>オンデバイス翻訳</t> that lets you switch between five <t>翻訳レベル</t>."
+  },
+  "lv3": {
+    "message": "逆半分"
+  },
+  "lv3Desc": {
+    "message": "訳文ベース、語句の半分を原文のまま"
+  },
+  "lv3Ex": {
+    "message": "5段階の<o>translation levels</o>を切り替えられる、<o>on-device</o>の<o>browser extension</o>。"
+  },
+  "lv4": {
+    "message": "ほぼ訳"
+  },
+  "lv4Desc": {
+    "message": "訳文ベース、語句 25% を原文のまま"
+  },
+  "lv4Ex": {
+    "message": "5段階の翻訳レベルを切り替えられる、オンデバイスの<o>browser extension</o>。"
+  },
+  "lv5": {
+    "message": "全訳"
+  },
+  "lv5Desc": {
+    "message": "全文翻訳"
+  },
+  "lv5Ex": {
+    "message": "5段階の翻訳レベルを切り替えられる、オンデバイス翻訳のブラウザ拡張機能。"
+  },
+  "starting": {
+    "message": "起動中…"
+  },
+  "stopped": {
+    "message": "停止中（ONにすると起動）"
+  },
+  "downloading": {
+    "message": "ダウンロード中 $1%（初回のみ 573MB）"
+  },
+  "loading": {
+    "message": "読み込み中…"
+  },
+  "error": {
+    "message": "エラー: $1"
+  },
+  "ready": {
+    "message": "● 準備完了 · GPU (WebGPU)"
+  },
+  "busy": {
+    "message": " · 処理中 $1件"
+  },
+  "errWebgpu": {
+    "message": "WebGPU が使えません（$1）。ブラウザを再起動するか、WebGPU が有効か確認してください"
+  },
+  "whyNoApi": {
+    "message": "WebGPU が無効"
+  },
+  "whyNoAdapter": {
+    "message": "GPU アダプタを取得できない"
+  },
+  "errVerify": {
+    "message": "モデルファイルの検証に失敗しました（破損または改ざん）。再試行すると再ダウンロードします"
+  },
+  "pagePreparing": {
+    "message": "準備中…"
+  },
+  "pageUnavailable": {
+    "message": "このページでは使えません（ブラウザの内部ページなど）"
+  },
+  "pageOff": {
+    "message": "OFF"
+  },
+  "pageTranslating": {
+    "message": "翻訳中… $1 / $2 段落 · $3秒"
+  },
+  "pageDone": {
+    "message": "✓ 完了 $1段落 · $2秒"
+  },
+  "pageFailed": {
+    "message": " · $1件失敗"
+  },
+  "pageNone": {
+    "message": "翻訳する段落なし（スクロールすると続きを翻訳）"
+  },
+  "pillDownload": {
+    "message": "モデルをダウンロード中 $1%（初回のみ 573MB）"
+  },
+  "pillLoading": {
+    "message": "モデルを読み込み中…"
+  },
+  "pillTranslating": {
+    "message": "翻訳中… $1 / $2 段落"
+  },
+  "pillDone": {
+    "message": "✓ 翻訳完了 $1段落 · $2秒"
+  },
+  "retry": {
+    "message": "再試行"
+  },
+  "errNetwork": {
+    "message": "モデルをダウンロードできません（$1）。ネットワークを確認してください。自動で再試行します"
+  }
 }

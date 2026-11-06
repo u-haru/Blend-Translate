@@ -31,9 +31,10 @@ const SLOTS = 16;
 export type Status = {
   phase: 'download' | 'load' | 'ready' | 'error';
   pct?: number; // download progress
-  err?: string; // 'webgpu' | 'verify' (shown localized by the popup/page) or an exception's text
+  err?: string; // 'webgpu' | 'verify' | 'network' (shown localized by the popup/page) or an exception's text
   gpu?: boolean;
   why?: 'noApi' | 'noAdapter'; // why WebGPU is unavailable
+  detail?: string; // what failed, for err 'network'
   queued: number;
   running: number;
   tps: number; // generated tokens/s while busy
@@ -74,13 +75,16 @@ async function run(e: Engine, job: Job) {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
   const tab = sender.tab?.id;
+  // from an extension page (popup, background), not a content script; the popup may be open in a tab
+  const ext = !!sender.url?.startsWith(chrome.runtime.getURL(''));
   if (msg.type === 'status') {
     if (!started) return false; // not loading yet (Firefox background page before the first init)
     const busy = busyMs + (running ? performance.now() - busySince : 0);
     return reply({ ...status, queued: queue.length, running, tps: busy ? (tokens / busy) * 1000 : 0 }), false;
   }
   if (msg.type === 'reset') return dropTab(tab), false; // the calling tab's settings changed
-  if (msg.type === 'drop') return !sender.tab && dropTab(msg.tab), false; // tab closed (from the background)
+  if (msg.type === 'drop') return ext && dropTab(msg.tab), false; // tab closed (from the background)
+  if (msg.type === 'retry') return ext && startHost(true), false; // the popup's retry button
   if (msg.type !== 'tr') return;
   const { text, ctx, tgt } = msg;
   if (tab === undefined || typeof text !== 'string' || (ctx != null && typeof ctx !== 'string') || !validLang(tgt) ||
@@ -114,50 +118,82 @@ async function warmUp(e: Engine) {
 }
 
 class VerifyError extends Error {}
+class NetworkError extends Error {}
 
 // Stream the GGUF into OPFS once, hashing it on the way; the .part file becomes the cache only
-// when its size and SHA-256 match. Other files (older revisions, failed downloads) are removed.
+// when its size and SHA-256 match. An interrupted download resumes where it stopped (HTTP Range;
+// the bytes already there are hashed first). Other files (older revisions) are removed.
 async function download(): Promise<File> {
   const dir = await navigator.storage.getDirectory();
   for await (const name of (dir as any).keys() as AsyncIterable<string>)
-    if (name !== CACHE) await dir.removeEntry(name).catch(() => {});
+    if (name !== CACHE && name !== CACHE + '.part') await dir.removeEntry(name).catch(() => {});
   const cached = await dir.getFileHandle(CACHE).then((h) => h.getFile(), () => null);
   if (cached?.size === MODEL.size) return cached;
   if (cached) await dir.removeEntry(CACHE);
-  const res = await fetch(MODEL.url);
-  if (!res.ok) throw new Error(`download failed: ${res.status}`);
+
   const part = await dir.getFileHandle(CACHE + '.part', { create: true });
   const hash = new Sha256();
-  let got = 0;
-  const check = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, c) {
-      got += chunk.length;
-      if (got > MODEL.size) throw new VerifyError();
-      hash.update(chunk);
-      status = { phase: 'download', pct: Math.floor((got / MODEL.size) * 100) };
-      c.enqueue(chunk);
-    },
-    flush() {
-      if (got !== MODEL.size || hash.hex() !== MODEL.sha256) throw new VerifyError();
-    },
-  });
+  let got = (await part.getFile()).size;
+  if (got >= MODEL.size) got = 0; // can't be a resumable prefix
+  for (let at = 0, old = await part.getFile(); at < got; at += 16 << 20) {
+    hash.update(new Uint8Array(await old.slice(at, Math.min(got, at + (16 << 20))).arrayBuffer()));
+    status = { phase: 'download', pct: Math.floor((at / MODEL.size) * 100) };
+  }
+
+  // a connection that stops sending counts as failed (fetch alone would wait forever)
+  const abort = new AbortController();
+  let stall = 0;
+  const alive = () => (clearTimeout(stall), (stall = setTimeout(() => abort.abort(), 30_000) as unknown as number));
+  alive();
   try {
-    await res.body!.pipeThrough(check).pipeTo(await part.createWritable());
-  } catch (e) {
+    const res = await fetch(MODEL.url, { signal: abort.signal, headers: got ? { Range: `bytes=${got}-` } : {} }).catch((e) => {
+      throw new NetworkError(String(e));
+    });
+    if (res.status === 200 && got) (got = 0), hash.reset(); // server ignored the range: start over
+    else if (!res.ok) throw new NetworkError(`HTTP ${res.status}`);
+    const out = await part.createWritable({ keepExistingData: got > 0 });
+    await out.truncate(got);
+    await out.seek(got);
+    const check = new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, c) {
+        alive();
+        got += chunk.length;
+        if (got > MODEL.size) throw new VerifyError();
+        hash.update(chunk);
+        status = { phase: 'download', pct: Math.floor((got / MODEL.size) * 100) };
+        c.enqueue(chunk);
+      },
+    });
+    // Written data is kept when the transfer breaks (close, not abort), so a retry resumes.
+    await res.body!.pipeThrough(check).pipeTo(out, { preventAbort: true }).catch(async (e) => {
+      await out.close().catch(() => {});
+      throw e instanceof VerifyError ? e : new NetworkError(String(e));
+    });
+  } finally {
+    clearTimeout(stall);
+  }
+  if (got !== MODEL.size || hash.hex() !== MODEL.sha256) {
     await dir.removeEntry(CACHE + '.part').catch(() => {});
-    throw e;
+    throw new VerifyError();
   }
   await (part as any).move(CACHE);
   return part.getFile();
 }
 
-let started = false;
+// Loading runs once at a time. After a failure, the next translation request tries again, but not
+// sooner than a backoff (5 s, doubling up to 5 min) so a broken network isn't hammered; the popup's
+// retry button tries again at once.
+let started = false; // ever (the popup shows nothing before)
+let loading = false;
+let failures = 0, failedAt = 0;
 
-// Starts downloading/loading the model (once).
-export function startHost() {
-  if (started) return;
-  started = true;
-  void load();
+export function startHost(now = false) {
+  if (engine || loading) return;
+  if (failed && !now && Date.now() - failedAt < Math.min(300_000, 5000 * 2 ** (failures - 1))) return;
+  started = loading = true;
+  failed = false;
+  status = { phase: 'load' };
+  void load().finally(() => (loading = false));
 }
 
 async function load() {
@@ -166,19 +202,21 @@ async function load() {
     status = { phase: 'load' };
     const gpuApi = (navigator as any).gpu;
     const adapter = await gpuApi?.requestAdapter().catch(() => null);
-    if (!adapter) {
-      status = { phase: 'error', gpu: false, why: !gpuApi ? 'noApi' : 'noAdapter', err: 'webgpu' };
-      failed = true;
-    } else {
-      const e = await Engine.create(model, { slots: SLOTS });
-      await warmUp(e);
-      engine = e;
-      status = { phase: 'ready', gpu: true };
-    }
-    pump();
-  } catch (e) {
-    status = { phase: 'error', err: e instanceof VerifyError ? 'verify' : String(e) };
+    if (!adapter) throw Object.assign(new Error('webgpu'), { why: !gpuApi ? 'noApi' : 'noAdapter' });
+    const e = await Engine.create(model, { slots: SLOTS });
+    await warmUp(e);
+    engine = e;
+    status = { phase: 'ready', gpu: true };
+    failures = 0;
+  } catch (e: any) {
+    console.error(e);
+    status =
+      e?.why ? { phase: 'error', gpu: false, why: e.why, err: 'webgpu' }
+      : e instanceof NetworkError ? { phase: 'error', err: 'network', detail: e.message }
+      : { phase: 'error', err: e instanceof VerifyError ? 'verify' : String(e) };
     failed = true;
-    pump();
+    failures++;
+    failedAt = Date.now();
   }
+  pump();
 }

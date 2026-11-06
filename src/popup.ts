@@ -38,6 +38,7 @@ on.onchange = () => {
   if (st.on) chrome.runtime.sendMessage({ type: 'init' });
   save();
 };
+$('retry').onclick = () => chrome.runtime.sendMessage({ type: 'retry' }).catch(() => {});
 tgt.onchange = () => ((st.tgt = tgt.value), save());
 
 const set = (id: string, text: string, cls = '') => Object.assign($(id), { textContent: text, className: `v ${cls}` });
@@ -53,6 +54,7 @@ async function refresh() {
     const speed = s.tps ? ` · ${s.tps.toFixed(0)} tok/s` : '';
     set('model', t('ready') + speed + busy, 'ok');
   }
+  $('retry').hidden = s?.phase !== 'error';
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   let p = tab?.id && (await chrome.tabs.sendMessage(tab.id, { type: 'progress' }).catch(() => null));

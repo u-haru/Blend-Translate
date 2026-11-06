@@ -10,11 +10,21 @@ const K = new Uint32Array([
 ]);
 
 export class Sha256 {
-  private h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  private h = new Uint32Array(8);
   private w = new Uint32Array(64);
   private buf = new Uint8Array(64);
   private fill = 0;
   private len = 0; // bytes
+
+  constructor() {
+    this.reset();
+  }
+
+  reset(): this {
+    this.h.set([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+    this.fill = this.len = 0;
+    return this;
+  }
 
   update(data: Uint8Array): this {
     let i = 0;

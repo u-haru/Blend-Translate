@@ -5,8 +5,8 @@
 export function setupBackground(ensureHost: () => Promise<void>, dropTab: (tab: number) => void) {
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
-    // only the popup (an extension page, not a content script) may inject into a tab
-    if (msg.type === 'inject') return !sender.tab && typeof msg.tab === 'number' ? (inject(msg.tab).then(reply), true) : false;
+    // only the popup (an extension page, not a content script; it may be open in a tab) may inject
+    if (msg.type === 'inject') return sender.url?.startsWith(chrome.runtime.getURL('')) && typeof msg.tab === 'number' ? (inject(msg.tab).then(reply), true) : false;
     if (msg.type !== 'init') return;
     ensureHost().then(() => reply(true));
     return true;

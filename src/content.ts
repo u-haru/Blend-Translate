@@ -340,6 +340,23 @@ async function render(el: Element) {
   if (!current() || retired) return;
   el.classList.remove('plm-busy');
   if (nodes) put(nodes);
+  else void retryLater(el);
+}
+
+// Paragraphs that failed because the model isn't available (download failed, ...) are tried again
+// every 10 s while on screen; each try also lets the host retry loading (with its own backoff).
+const failedEls = new Set<Element>();
+let retryT = 0;
+async function retryLater(el: Element) {
+  const s = await chrome.runtime.sendMessage({ type: 'status' }).catch(() => null);
+  if (s?.phase === 'ready') return; // the text itself failed: trying again won't help
+  failedEls.add(el);
+  retryT ||= window.setTimeout(() => {
+    retryT = 0;
+    const els = [...failedEls].filter((e) => visible.has(e));
+    failedEls.clear();
+    if (st.on) els.forEach(render);
+  }, 10_000);
 }
 
 // Progress of this page, shown in a corner pill and in the popup.
