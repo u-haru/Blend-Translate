@@ -1,10 +1,11 @@
 // PLaMo 3 Translate on WebGPU: greedy generation for up to `slots` sequences at once.
 //
-// Each step (one queue submit) runs the tokens chosen by scheduler.ts — the newest token of every
-// generating sequence plus prompt tokens — through all 16 layers, then the output layer only for
-// the rows that need logits, argmax on the GPU, and reads the chosen ids back with mapAsync. While
-// every sequence is just generating, further steps are chained and submitted without waiting for
-// results (see run()), so the readback latency (~3ms Chrome, ~100ms Firefox) stays off the GPU.
+// A submit runs the newest token of every generating sequence plus prompt tokens of new ones through
+// all 16 layers, the output layer for the rows that need logits and argmax on the GPU, then keeps
+// those sequences generating for a few more steps, each step's argmax feeding the next. Submits are
+// pipelined (see loop()): the next one takes its tokens from the previous one's argmax on the GPU,
+// so neither the readback latency (mapAsync: ~3ms Chrome, ~100ms Firefox) nor new requests make
+// the GPU wait.
 import { AddRmsNorm } from './kernels/add_rms_norm';
 import { Argmax } from './kernels/argmax';
 import { Attention, KvWrite } from './kernels/attention';
@@ -16,7 +17,6 @@ import { RmsNorm } from './kernels/rms_norm';
 import { ROPE_FULL, ROPE_WINDOW, RopeNeox } from './kernels/rope_neox';
 import { SwiGlu } from './kernels/swiglu';
 import { HP, isFull, Model } from './model';
-import { applyStep, planStep, type Row, type Seq } from './scheduler';
 import { Tokenizer } from './tokenizer';
 
 export type EngineOptions = {
@@ -36,7 +36,21 @@ export type EngineOptions = {
   onProgress?: (frac: number) => void; // weight upload
 };
 
-type Pending = Seq & { resolve: (ids: number[]) => void; reject: (e: unknown) => void };
+type Pending = {
+  prompt: number[]; // token ids incl. BOS
+  out: number[]; // generated ids, as results arrive
+  maxTokens: number;
+  done: boolean; // finished (EOS or maxTokens); tokens computed after that are dropped
+  resolve: (ids: number[]) => void;
+  reject: (e: unknown) => void;
+};
+
+// One token row of a submit's first step. Its token comes from the CPU (prompt) or, for a
+// generating sequence, from the previous submit's argmax: bids[from].
+type StepRow = { seq: Pending; slot: number; pos: number; token: number; from: number | null; logits: boolean };
+
+// Where a sequence stands on the GPU, i.e. counting submits still in flight.
+type Cursor = { seq: Pending; pos: number; from: number | null; produced: number };
 
 const f32 = (device: GPUDevice, label: string, floats: number) =>
   device.createBuffer({ label, size: Math.max(16, floats * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
@@ -193,19 +207,61 @@ export class Engine {
     if (prompt.length + maxTokens > this.ctx) maxTokens = Math.max(1, this.ctx - prompt.length);
     if (prompt.length >= this.ctx) return Promise.reject(new Error(`prompt of ${prompt.length} tokens exceeds the ${this.ctx}-token context`));
     return new Promise((resolve, reject) => {
-      this.queue.push({ prompt, out: [], fed: 0, maxTokens, resolve, reject });
+      this.queue.push({ prompt, out: [], maxTokens, done: false, resolve, reject });
       if (!this.running) void this.loop();
     });
   }
 
+  // Continuous generation with up to `depth` submits in flight. A submit's first step mixes the
+  // generating sequences (their next token is the previous submit's argmax, copied on the GPU) with
+  // prompt tokens of new sequences, which join as soon as a slot is free — nothing waits for the
+  // submits in flight. The sequences that get logits then generate chain-1 more steps on the GPU.
+  // Results are applied in submit order; a sequence's end is only known when its results arrive,
+  // so it may be computed a little further, and those tokens are dropped.
   private async loop() {
     this.running = true;
+    const cur: (Cursor | null)[] = Array(this.slots).fill(null);
+    type Flight = { rows: StepRow[]; logit: StepRow[]; chain: number; ids: Promise<number[]> };
+    const flights: Flight[] = [];
+    let rbNext = 0;
+    const take = (q: Pending, id: number) => {
+      if (q.done) return;
+      if (this.tokenizer.isEog(id)) q.done = true;
+      else if (q.out.push(id) >= q.maxTokens) q.done = true;
+    };
     try {
       for (;;) {
-        for (let s = 0; s < this.slots && this.queue.length; s++) if (!this.active[s]) this.active[s] = this.queue.shift()!;
-        const rows = planStep(this.active, this.maxBatch);
-        if (!rows.length) break;
-        await this.run(rows);
+        for (let s = 0; s < this.slots && this.queue.length; s++)
+          if (!this.active[s]) {
+            const q = this.queue.shift()!;
+            this.active[s] = q;
+            cur[s] = { seq: q, pos: 0, from: null, produced: 0 };
+          }
+        const rows = flights.length < this.depth ? this.plan(cur) : [];
+        if (rows.length) {
+          const logit = rows.filter((r) => r.logits);
+          const m = logit.length;
+          const fit = Math.floor(this.readbacks[0].capacity / Math.max(1, m));
+          const room = m ? Math.min(...logit.map((r) => Math.min(r.seq.maxTokens - cur[r.slot]!.produced, this.ctx - r.pos))) : 1;
+          const chain = m ? Math.max(1, Math.min(this.chain, fit, room)) : 1;
+          const ids = this.launch(rows, chain, rbNext++ % this.readbacks.length);
+          flights.push({ rows, logit, chain, ids });
+          // advance the cursors past what this submit computes
+          for (const r of rows) if (!r.logits) cur[r.slot]!.pos = r.pos + 1;
+          logit.forEach((r, i) => Object.assign(cur[r.slot]!, { pos: r.pos + chain, from: (chain - 1) * m + i, produced: cur[r.slot]!.produced + chain }));
+          continue;
+        }
+        if (!flights.length) break; // nothing to compute and nothing in flight
+        const fl = flights.shift()!;
+        const ids = await fl.ids;
+        for (let k = 0; k < fl.chain; k++) fl.logit.forEach((r, i) => take(r.seq, ids[k * fl.logit.length + i]));
+        for (let s = 0; s < this.slots; s++) {
+          const q = this.active[s];
+          if (q?.done) {
+            q.resolve(q.out);
+            this.active[s] = cur[s] = null;
+          }
+        }
       }
     } catch (e) {
       for (const p of [...this.active, ...this.queue]) p?.reject(e);
@@ -216,78 +272,34 @@ export class Engine {
     }
   }
 
-  // Runs `rows` (one step) and, chained on the GPU, the sequences that get logits from it — then
-  // keeps submitting further chains of those sequences without waiting for results while nothing
-  // else needs scheduling (no prompt left to feed, no request waiting for a free slot). Results are
-  // applied in submit order as they arrive; once a sequence finishes or a request waits, no new
-  // submits are made and the ones in flight are drained (their tokens for finished sequences are
-  // dropped).
-  private async run(rows: Row[]) {
-    const seqs = this.active;
-    const gen = rows.filter((r) => r.logits); // sequences that continue on the GPU
-    const ctxLeft = this.ctx - Math.max(...rows.map((r) => r.pos)) - 1;
-    const left = gen.length ? Math.min(Math.max(...gen.map((r) => seqs[r.slot]!.maxTokens - seqs[r.slot]!.out.length)), ctxLeft) : 0;
-    const waiting = () => this.queue.length > 0 && seqs.includes(null);
-    // a prompt still unfinished after this step (in this batch or not in it at all) needs the CPU
-    const promptLeft = seqs.some((q, slot) => q !== null && q.fed + rows.filter((r) => r.slot === slot && r.pos < q.prompt.length).length < q.prompt.length);
-    const fit = Math.floor(this.readbacks[0].capacity / Math.max(1, gen.length));
-
-    type Flight = { k0: number; chain: number; ids: Promise<number[]> };
-    const flights: Flight[] = [];
-    let issued = 0; // steps submitted after the first one
-    const finished = new Set<number>();
-    let stop = false;
-
-    // first submit: rows, then up to chain-1 generation steps for `gen`
-    const c0 = gen.length && !waiting() ? Math.max(1, Math.min(this.chain, left, fit)) : 1;
-    flights.push({ k0: 0, chain: c0, ids: this.launch(rows, c0, null, 0) });
-    issued = c0 - 1;
-    let lastChain = c0; // steps in the latest submit: its last argmax is at bids[(lastChain - 1) * m]
-    const canPipeline = () => gen.length > 0 && !promptLeft && !stop && !waiting() && issued < left - 1;
-    let rbNext = 1; // readbacks rotate in submit order; at most depth submits are in flight
-    const issue = () => {
-      const chain = Math.min(this.chain, left - 1 - issued, fit);
-      const k0 = issued + 1;
-      const contRows = gen.map((r) => ({ ...r, pos: r.pos + k0, logits: true }));
-      flights.push({ k0, chain, ids: this.launch(contRows, chain, (lastChain - 1) * gen.length, rbNext++ % this.readbacks.length) });
-      lastChain = chain;
-      issued += chain;
-    };
-    while (flights.length < this.depth && canPipeline()) issue();
-
-    while (flights.length) {
-      const f = flights.shift()!;
-      const ids = await f.ids;
-      for (let k = 0; k < f.chain; k++) {
-        if (f.k0 + k === 0) {
-          // the first step: prompt and decode rows as planned
-          const done = applyStep(seqs, rows, ids.slice(0, gen.length), (id) => this.tokenizer.isEog(id));
-          for (const s of done) finished.add(s);
-          continue;
-        }
-        const live = gen.flatMap((r, i) => (finished.has(r.slot) ? [] : [{ r: { ...r, pos: r.pos + f.k0 + k, logits: true }, id: ids[k * gen.length + i] }]));
-        if (!live.length) break;
-        const done = applyStep(seqs, live.map((x) => x.r), live.map((x) => x.id), (id) => this.tokenizer.isEog(id));
-        for (const s of done) finished.add(s);
+  // The first step of the next submit: every generating sequence's next token, then prompt tokens
+  // (up to maxBatch rows in all, in slot order; a prompt's last token gets logits).
+  private plan(cur: (Cursor | null)[]): StepRow[] {
+    const rows: StepRow[] = [];
+    cur.forEach((c, slot) => {
+      if (c && c.from !== null && !c.seq.done && c.produced < c.seq.maxTokens && c.pos < this.ctx)
+        rows.push({ seq: c.seq, slot, pos: c.pos, token: 0, from: c.from, logits: true });
+    });
+    cur.forEach((c, slot) => {
+      if (!c || c.from !== null) return;
+      const n = Math.min(c.seq.prompt.length - c.pos, this.maxBatch - rows.length);
+      for (let i = 0; i < n; i++) {
+        const pos = c.pos + i;
+        rows.push({ seq: c.seq, slot, pos, token: c.seq.prompt[pos], from: null, logits: pos === c.seq.prompt.length - 1 });
       }
-      if (finished.size) stop = true;
-      if (flights.length < this.depth && canPipeline()) issue();
-    }
-    for (const s of finished) {
-      seqs[s]!.resolve(seqs[s]!.out);
-      seqs[s] = null;
-    }
+    });
+    return rows;
   }
 
-  // Encodes and submits `chain` steps: step 0 over `rows` (tokens from the CPU, or, with `from`, the
-  // argmax of the previous submit at bids[from..]), then chain-1 steps over the rows that need
-  // logits, each taking the previous step's argmax. Resolves to the argmax ids, [chain][logit rows].
-  private async launch(rows: Row[], chain: number, from: number | null, rbIndex: number): Promise<number[]> {
+  // Encodes and submits `chain` steps: step 0 over `rows` (each token from the CPU or copied from the
+  // previous submit's argmax), then chain-1 steps over the rows that need logits, each taking the
+  // previous step's argmax. Resolves to the argmax ids, [chain][logit rows].
+  private async launch(rows: StepRow[], chain: number, rbIndex: number): Promise<number[]> {
     const d = this.device, n = rows.length, B = this.maxBatch, D = HP.dModel;
     const t0 = performance.now();
     const need = rows.map((r, i) => (r.logits ? i : -1)).filter((i) => i >= 0);
     const m = need.length;
-    if (from === null) d.queue.writeBuffer(this.btok, 0, new Uint32Array(rows.map((r) => r.token)));
+    d.queue.writeBuffer(this.btok, 0, new Uint32Array(rows.map((r) => r.token)));
     // positions / metadata: step 0 = rows, step k >= 1 = the logit rows at pos + k
     const pos = new Uint32Array(chain * B), meta = new Uint32Array(chain * B * 2);
     const put = (k: number, i: number, slot: number, p: number) => {
@@ -303,9 +315,11 @@ export class Engine {
     const maxPos = Math.max(...rows.map((r) => r.pos));
 
     const enc = d.createCommandEncoder();
+    // generating rows: their token is the previous submit's argmax, still on the GPU
+    rows.forEach((r, i) => r.from !== null && enc.copyBufferToBuffer(this.bids, r.from * 4, this.btok, i * 4, 4));
     let pass = enc.beginComputePass();
     // step 0
-    this.layers(pass, n, from === null ? { buffer: this.btok } : { buffer: this.bids, offset: from }, 0, maxPos);
+    this.layers(pass, n, { buffer: this.btok }, 0, maxPos);
     if (m && m < n) {
       // only some rows need logits: gather their final-normed rows first
       pass.end();
@@ -337,7 +351,7 @@ export class Engine {
     this.stats.generated += count;
     this.stats.encodeMs += t1 - t0;
     this.stats.waitMs += t2 - t1;
-    const key = from !== null ? -chain : chain > 1 ? 1000 + n : n; // -chain: pipelined, 1000+n: first submit with a chain
+    const key = chain > 1 ? 1000 + n : n; // 1000+n: a chained submit with n first-step rows
     const st = this.stats.byN.get(key) ?? { steps: 0, encodeMs: 0, waitMs: 0 };
     st.steps++, (st.encodeMs += t1 - t0), (st.waitMs += t2 - t1);
     this.stats.byN.set(key, st);
