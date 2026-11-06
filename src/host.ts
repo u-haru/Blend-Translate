@@ -32,7 +32,6 @@ export type Status = {
   phase: 'download' | 'load' | 'ready' | 'error';
   pct?: number; // download progress
   err?: string; // 'webgpu' | 'verify' | 'network' (shown localized by the popup/page) or an exception's text
-  gpu?: boolean;
   why?: 'noApi' | 'noAdapter'; // why WebGPU is unavailable
   detail?: string; // what failed, for err 'network'
   queued: number;
@@ -206,12 +205,12 @@ async function load() {
     const e = await Engine.create(model, { slots: SLOTS });
     await warmUp(e);
     engine = e;
-    status = { phase: 'ready', gpu: true };
+    status = { phase: 'ready' };
     failures = 0;
   } catch (e: any) {
     console.error(e);
     status =
-      e?.why ? { phase: 'error', gpu: false, why: e.why, err: 'webgpu' }
+      e?.why ? { phase: 'error', why: e.why, err: 'webgpu' }
       : e instanceof NetworkError ? { phase: 'error', err: 'network', detail: e.message }
       : { phase: 'error', err: e instanceof VerifyError ? 'verify' : String(e) };
     failed = true;

@@ -18,7 +18,7 @@
     "message": "This page"
   },
   "model": {
-    "message": "Model (PLaMo 3 Translate 0.8B, runs on this device)"
+    "message": "Model (PLaMo 3 Translate 0.8B)"
   },
   "licensePlamo": {
     "message": "PLaMo license"
@@ -93,7 +93,7 @@
     "message": "Error: $1"
   },
   "ready": {
-    "message": "● Ready · GPU (WebGPU)"
+    "message": "● Ready"
   },
   "busy": {
     "message": " · $1 in progress"
@@ -102,10 +102,10 @@
     "message": "WebGPU is not available ($1). Restart the browser or check that WebGPU is enabled"
   },
   "whyNoApi": {
-    "message": "WebGPU is disabled"
+    "message": "disabled in this browser"
   },
   "whyNoAdapter": {
-    "message": "no GPU adapter"
+    "message": "no supported GPU"
   },
   "errVerify": {
     "message": "The model file failed verification (corrupt or tampered). Retry to download it again"
@@ -115,9 +115,6 @@
   },
   "pageUnavailable": {
     "message": "Not available on this page (browser pages etc.)"
-  },
-  "pageOff": {
-    "message": "OFF"
   },
   "pageTranslating": {
     "message": "Translating… $1 / $2 paragraphs · $3 s"

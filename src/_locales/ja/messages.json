@@ -3,7 +3,7 @@
     "message": "Blend Translate"
   },
   "extDesc": {
-    "message": "語学学習向けに 5 段階で訳文と原文を混ぜる、端末内で動くページ翻訳。PLaMo 3 Translate 0.8B を WebGPU でブラウザ内実行。Built with PLaMo."
+    "message": "語学学習向けに、訳文と原文を 5 段階で混ぜて表示するページ翻訳。PLaMo 3 Translate 0.8B をブラウザ内（WebGPU）で実行。Built with PLaMo."
   },
   "title": {
     "message": "Blend Translate"
@@ -18,7 +18,7 @@
     "message": "このページ"
   },
   "model": {
-    "message": "モデル（PLaMo 3 Translate 0.8B・端末内で実行）"
+    "message": "モデル（PLaMo 3 Translate 0.8B）"
   },
   "licensePlamo": {
     "message": "PLaMoライセンス"
@@ -93,7 +93,7 @@
     "message": "エラー: $1"
   },
   "ready": {
-    "message": "● 準備完了 · GPU (WebGPU)"
+    "message": "● 準備完了"
   },
   "busy": {
     "message": " · 処理中 $1件"
@@ -102,10 +102,10 @@
     "message": "WebGPU が使えません（$1）。ブラウザを再起動するか、WebGPU が有効か確認してください"
   },
   "whyNoApi": {
-    "message": "WebGPU が無効"
+    "message": "このブラウザで無効"
   },
   "whyNoAdapter": {
-    "message": "GPU アダプタを取得できない"
+    "message": "対応する GPU がない"
   },
   "errVerify": {
     "message": "モデルファイルの検証に失敗しました（破損または改ざん）。再試行すると再ダウンロードします"
@@ -115,9 +115,6 @@
   },
   "pageUnavailable": {
     "message": "このページでは使えません（ブラウザの内部ページなど）"
-  },
-  "pageOff": {
-    "message": "OFF"
   },
   "pageTranslating": {
     "message": "翻訳中… $1 / $2 段落 · $3秒"

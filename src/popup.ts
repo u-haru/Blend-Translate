@@ -27,7 +27,7 @@ function show() {
   $('app').classList.toggle('off', !st.on);
   btns.forEach((b, i) => b.classList.toggle('sel', i + 1 === st.level));
   const [, desc, ex] = LEVELS[st.level - 1];
-  $('desc').textContent = `Lv${st.level}: ${desc}`;
+  $('desc').textContent = desc; // the level's number is the highlighted button
   $('sample').innerHTML = escHtml(t('example') + ex).replace(/&lt;(t|o)&gt;/g, '<mark class="$1">').replace(/&lt;\/[to]&gt;/g, '</mark>');
 }
 const save = () => (show(), chrome.storage.local.set(st));
@@ -65,7 +65,7 @@ async function refresh() {
   }
   let frac = 0;
   if (!p) set('page', t(tab?.id && injected.get(tab.id) ? 'pagePreparing' : 'pageUnavailable'));
-  else if (!st.on) set('page', t('pageOff'));
+  else if (!st.on) set('page', '—'); // the switch already says off
   else {
     const total = p.done + p.failed + p.pending;
     const sec = (p.ms / 1000).toFixed(1);
