@@ -1,0 +1,81 @@
+name: Build extensions
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bunx tsc --noEmit -p .
+
+      - name: Build
+        run: bun run build
+
+      - name: Package
+        id: pkg
+        run: |
+          version=$(jq -r .version src/manifest.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          mkdir -p out
+          for target in chrome firefox; do
+            (cd "dist/$target" && zip -qr -X "../../out/blend-translate-$target-$version.zip" .)
+          done
+          ls -l out
+
+      - name: Check tag matches manifest version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if [ "${GITHUB_REF_NAME#v}" != "${{ steps.pkg.outputs.version }}" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match manifest version ${{ steps.pkg.outputs.version }}"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blend-translate-chrome-${{ steps.pkg.outputs.version }}
+          path: dist/chrome/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blend-translate-firefox-${{ steps.pkg.outputs.version }}
+          path: dist/firefox/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: out/*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: out
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/*.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
