@@ -116,9 +116,17 @@ export class Engine {
     this.tokenizer = Tokenizer.fromGguf(model.gguf.meta);
     this.active = Array(o.slots).fill(null);
     const B = o.maxBatch;
-    // uniform slots: every encode in a submit takes one, and a chained submit holds `chain` steps
+    // uniform slots: every encode in a submit takes one, and a chained submit holds `chain` steps.
+    // Matvec: per matrix, groups of 8 rows × (a q8 quantize + one encode per weight chunk). Step 0
+    // has up to maxBatch rows (prompt tokens), the chained steps up to `slots` rows; the output
+    // matrix runs on the rows that need logits (<= slots) in every step.
     const C = o.chain;
-    this.mv = new MatVec(device, o.dp4a, Math.max(4096, C * (HP.layers * 4 * 2 * Math.ceil(o.slots / 8) + 8)));
+    const groups = (rows: number) => Math.ceil(rows / 8);
+    const layerChunks = Math.max(...model.layers.flatMap((l) => [l.qkv, l.attnOut, l.up, l.down].map((w) => w.chunks.length)));
+    const perLayerGroup = 4 * (1 + layerChunks); // 4 matrices per layer
+    const mvSlots =
+      HP.layers * perLayerGroup * (groups(B) + (C - 1) * groups(o.slots)) + C * groups(o.slots) * (1 + model.output.chunks.length);
+    this.mv = new MatVec(device, o.dp4a, mvSlots + 64);
     this.norm = new RmsNorm(device, Math.max(256, C * 40));
     this.addNorm = new AddRmsNorm(device, Math.max(256, C * 40));
     this.rope = new RopeNeox(device, Math.max(256, C * 20));

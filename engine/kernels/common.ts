@@ -58,6 +58,7 @@ export class Uniforms {
     this.view = new DataView(this.cpu);
   }
   set(slot: number, values: ArrayLike<number>, kinds: ('u32' | 'f32' | 'i32')[] = []) {
+    if (slot >= this.slots) throw new Error(`${this.buffer.label}: uniform slot ${slot} of ${this.slots} (too many encodes in one submit)`);
     const at = slot * 256, v = this.view;
     for (let i = 0; i < values.length; i++) {
       const k = kinds[i] ?? 'u32';
