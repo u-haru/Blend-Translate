@@ -2,6 +2,8 @@
 //  Lv1-2: source text, hardest phrases (25% / 50%) replaced by translations
 //  Lv3-4: full translation, phrases (50% / 25%) back-translated into the source language
 //  Lv5  : full translation
+import { errText, t } from './i18n';
+
 type State = { on: boolean; level: number; tgt: string };
 type Chunk = { s: string; at: number };
 
@@ -25,18 +27,18 @@ const visible = new Set<Element>();
 let inited = false;
 
 // A copy left behind by an extension reload/update can't talk to the extension any more. The new
-// copy (injected by sw.ts) tells it to put the page back and stop, then takes over.
-const me = Math.random().toString(36);
+// copy (injected by background.ts) tells it to put the page back and stop, then takes over. The page
+// can fire this event too, so a copy only retires once its own extension context is gone.
 let retired = false;
-document.addEventListener('plm-takeover', (e) => {
-  if ((e as CustomEvent).detail === me) return;
+document.addEventListener('plm-takeover', () => {
+  if (retired || chrome.runtime?.id) return;
   retired = true;
   io.disconnect(), mo?.disconnect();
   for (const [el, o] of orig) el.replaceChildren(...o.nodes);
   document.querySelectorAll('[data-plm]').forEach((el) => (el.removeAttribute('data-plm'), el.classList.remove('plm-busy')));
   pill?.host.remove();
 });
-document.dispatchEvent(new CustomEvent('plm-takeover', { detail: me }));
+document.dispatchEvent(new CustomEvent('plm-takeover'));
 
 // Source language of a paragraph: script for CJK (lang attrs are often missing/wrong), else nearest lang attr.
 function langOf(el: Element, text: string) {
@@ -44,7 +46,7 @@ function langOf(el: Element, text: string) {
   if (/\p{Script=Hangul}/u.test(text)) return 'ko';
   if (/\p{Script=Han}/u.test(text)) return 'zh-hans';
   const l = el.closest('[lang]')?.getAttribute('lang')?.toLowerCase().split('-')[0];
-  return l && !['ja', 'ko', 'zh'].includes(l) ? l : 'en';
+  return l && /^[a-z]{2,3}$/.test(l) && !['ja', 'ko', 'zh'].includes(l) ? l : 'en'; // the page sets lang: a code, nothing else
 }
 const base = (lang: string) => lang.split(/[-(]/)[0];
 
@@ -195,6 +197,8 @@ const all = async <T,>(ps: Promise<T | null>[]) => {
 // the translation is rebuilt from shallow clones of the originals, so links stay links.
 const KEEP = new Set('A B STRONG EM I U S CODE MARK SUB SUP SMALL ABBR KBD Q CITE DFN TIME VAR SAMP DEL INS'.split(' '));
 const DROP = 'script,style,noscript,template,svg';
+// Not rendered (display:none, visibility:hidden, hidden attribute...): its text isn't what the reader sees.
+const hidden = (n: Element) => n instanceof HTMLElement && n.checkVisibility?.({ visibilityProperty: true }) === false;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const unesc = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const TAG = /<(\/?)([a-z]+)(?:\s+id=["']?(\d+)["']?)?\s*>/gi;
@@ -206,7 +210,7 @@ function markup(nodes: Node[]) {
     let s = '';
     for (const n of ns) {
       if (n.nodeType === Node.TEXT_NODE) s += esc(n.textContent!);
-      else if (n instanceof Element && !n.matches(DROP)) {
+      else if (n instanceof Element && !n.matches(DROP) && !hidden(n)) {
         if (n.tagName === 'BR') s += ' ';
         const inner = walk(n.childNodes);
         if (!KEEP.has(n.tagName) || !inner.trim()) s += inner;
@@ -276,6 +280,7 @@ function keepLink(el: Element, text: string, nodes: Node[]) {
 
 // New children for `el` at `level`, or null when nothing should change. Lv3-4 `put` the plain
 // translation first so the reader isn't waiting on the phrase pass.
+const EMBED = 'iframe,frame,object,embed,video,audio,canvas,script';
 async function mix(el: Element, text: string, level: number, put: (n: Node[]) => void): Promise<Node[] | null> {
   const src = langOf(el, text);
   if (base(src) === base(st.tgt)) return origNodes(el); // already in the target language
@@ -284,6 +289,9 @@ async function mix(el: Element, text: string, level: number, put: (n: Node[]) =>
     // phrases are picked and translated per sentence, with that sentence as context
     const reps = await all(ss.map((x) => phrases(x, src, level === 1 ? 0.25 : 0.5, st.tgt, x)));
     if (!reps) return null;
+    // The marks go into a deep copy of the paragraph. Embedded content would reload (and fire its
+    // handlers again) in a copy, so such paragraphs stay as they are.
+    if (origNodes(el).some((n) => n instanceof Element && (n.matches(EMBED) || n.querySelector(EMBED)))) return origNodes(el);
     const box = document.createElement('div');
     box.append(...origNodes(el).map((n) => n.cloneNode(true)));
     markText(box, reps.flat(), 'plm');
@@ -291,6 +299,7 @@ async function mix(el: Element, text: string, level: number, put: (n: Node[]) =>
   }
   // sentences carry the paragraph's inline tags (links, bold, code...), see markup()
   const { s: marked, els } = markup(origNodes(el));
+  if (strip(marked).length > 2000) return null; // innerText was checked when scanning; this is the text sent
   const ms = balance(sentences(marked, src));
   const outs = await all(ms.map((x) => tr(x, st.tgt)));
   if (!outs) return null;
@@ -374,18 +383,18 @@ async function tick() {
     const s = await chrome.runtime.sendMessage({ type: 'status' }).catch(() => null);
     if (!prog.pending) return;
     const total = prog.done + prog.failed + prog.pending;
-    if (s?.phase === 'download') say(`モデルをダウンロード中 ${s.pct ?? '…'}%（初回のみ 573MB）`, (s.pct ?? 0) / 100, '');
-    else if (s?.phase === 'load') say('モデルを読み込み中…', 0, '');
-    else if (s?.phase === 'error') say(`エラー: ${s.err}`, 0, 'err');
-    else say(`翻訳中… ${prog.done} / ${total} 段落${s && !s.gpu ? '（GPU が使えず CPU で実行中・遅い）' : ''}`, prog.done / total, '');
+    if (s?.phase === 'download') say(t('pillDownload', s.pct ?? '…'), (s.pct ?? 0) / 100, '');
+    else if (s?.phase === 'load') say(t('pillLoading'), 0, '');
+    else if (s?.phase === 'error') say(errText(s), 0, 'err');
+    else say(t('pillTranslating', prog.done, total), prog.done / total, '');
     shown = true;
     return;
   }
   clearInterval(ticker), (ticker = 0);
   if (!shown || !pill) return;
   shown = false;
-  const f = prog.failed ? ` · ${prog.failed}件失敗` : '';
-  say(`✓ 翻訳完了 ${prog.done}段落 · ${(prog.ms / 1000).toFixed(1)}秒${f}`, 1, prog.failed && !prog.done ? 'err' : 'done');
+  const f = prog.failed ? t('pageFailed', prog.failed) : '';
+  say(t('pillDone', prog.done, (prog.ms / 1000).toFixed(1)) + f, 1, prog.failed && !prog.done ? 'err' : 'done');
   hideT = window.setTimeout(() => pill!.box.classList.add('hide'), 2500);
 }
 chrome.runtime.onMessage.addListener((msg, _s, reply) => {

@@ -1,6 +1,6 @@
 // Firefox: the background page (manifest background.scripts; Chrome uses sw.ts instead) hosts the
 // model itself.
 import { setupBackground } from './background';
-import { startHost } from './host';
+import { dropTab, startHost } from './host';
 
-setupBackground(async () => startHost());
+setupBackground(async () => startHost(), dropTab);

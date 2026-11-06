@@ -1,10 +1,12 @@
 // Background logic shared by Chrome's service worker (sw.ts) and Firefox's background page (bg.ts).
 // `ensureHost` gets the model host running: Chrome creates the offscreen document, Firefox starts
 // it in the background page itself (Firefox has no chrome.offscreen, but its background page has a
-// DOM and WebGPU).
-export function setupBackground(ensureHost: () => Promise<void>) {
-  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-    if (msg.type === 'inject') return inject(msg.tab).then(reply), true;
+// DOM and WebGPU). `dropTab` discards a closed tab's waiting translations in the host.
+export function setupBackground(ensureHost: () => Promise<void>, dropTab: (tab: number) => void) {
+  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+    if (sender.id !== chrome.runtime.id) return;
+    // only the popup (an extension page, not a content script) may inject into a tab
+    if (msg.type === 'inject') return !sender.tab && typeof msg.tab === 'number' ? (inject(msg.tab).then(reply), true) : false;
     if (msg.type !== 'init') return;
     ensureHost().then(() => reply(true));
     return true;
@@ -24,6 +26,8 @@ export function setupBackground(ensureHost: () => Promise<void>) {
     for (const { id, discarded } of await chrome.tabs.query({}))
       if (id && !discarded) chrome.tabs.sendMessage(id, { type: 'progress' }).catch(() => inject(id));
   })();
+
+  chrome.tabs.onRemoved.addListener((tab) => dropTab(tab));
 
   // Load the model at browser start when translation is on, so the first page doesn't wait for it.
   chrome.runtime.onStartup.addListener(() =>

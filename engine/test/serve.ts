@@ -20,8 +20,10 @@ const vocab = JSON.stringify({
 });
 
 const dir = import.meta.dir;
+// localhost only by default; HOST=0.0.0.0 to test from a phone on the LAN (serves the model and any file under DATA)
 Bun.serve({
   port: PORT,
+  hostname: process.env.HOST ?? '127.0.0.1',
   async fetch(req) {
     const { pathname } = new URL(req.url);
     const name = pathname.slice(1);

@@ -42,15 +42,17 @@
   .st .v { font-weight: 500; }
   .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 4px; }
   .bar i { display: block; height: 100%; width: 0; background: var(--acc); }
+  .foot { margin-top: 10px; font-size: 11px; color: var(--mute); }
+  .foot a { color: var(--mute); }
   .ok { color: var(--ok); } .err { color: var(--err); }
 </style>
 <div id="app">
-  <div class="row"><h1>PLaMo 学習翻訳</h1><label class="sw"><input id="on" type="checkbox"><span></span></label></div>
+  <div class="row"><h1 data-i18n="title"></h1><label class="sw"><input id="on" type="checkbox"><span></span></label></div>
   <div class="body">
-    <div class="lbl">翻訳レベル</div>
+    <div class="lbl" data-i18n="level"></div>
     <div class="lv" id="lv"></div>
     <div class="ex"><div class="d" id="desc"></div><div class="s" id="sample"></div></div>
-    <div class="row" style="margin-top:12px"><span>翻訳先</span>
+    <div class="row" style="margin-top:12px"><span data-i18n="target"></span>
       <select id="tgt">
         <option value="ja">日本語</option>
         <option value="ja(easy)">やさしい日本語</option>
@@ -64,8 +66,9 @@
     </div>
   </div>
   <div class="st">
-    <div><div class="k">このページ</div><div class="v" id="page">—</div><div class="bar"><i id="pbar"></i></div></div>
-    <div><div class="k">モデル（PLaMo 3 Translate 0.8B・端末内で実行）</div><div class="v" id="model">—</div></div>
+    <div><div class="k" data-i18n="thisPage"></div><div class="v" id="page">—</div><div class="bar"><i id="pbar"></i></div></div>
+    <div><div class="k" data-i18n="model"></div><div class="v" id="model">—</div></div>
   </div>
+  <div class="foot">Built with PLaMo ・ <a id="lic" target="_blank" data-i18n="licensePlamo"></a> ・ <a href="THIRD_PARTY_NOTICES.md" target="_blank" data-i18n="licenseOss"></a></div>
 </div>
 <script src="popup.js"></script>

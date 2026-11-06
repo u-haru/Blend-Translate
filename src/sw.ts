@@ -15,4 +15,5 @@ async function ensureOffscreen() {
   await creating;
 }
 
-setupBackground(ensureOffscreen);
+// the host is in the offscreen document (if it exists yet)
+setupBackground(ensureOffscreen, (tab) => void chrome.runtime.sendMessage({ type: 'drop', tab }).catch(() => {}));
