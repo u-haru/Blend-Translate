@@ -1,4 +1,7 @@
 mark.plm { background: #fff3b0; color: inherit; border-radius: 3px; padding: 0 2px; }
 mark.plm-src { background: #d6ecff; color: inherit; border-radius: 3px; padding: 0 2px; }
+/* on pages with light text (dark themes): dark tints, so the inherited light text stays readable */
+mark.plm.plm-dk { background: #5c4d00; }
+mark.plm-src.plm-dk { background: #1f4a75; }
 /* static on purpose: a running animation repaints every frame and competes with inference for the GPU (~10x slower) */
 .plm-busy { opacity: .5; }

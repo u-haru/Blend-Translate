@@ -150,6 +150,13 @@ async function phrases(base: string, lang: string, ratio: number, to: string, ct
   });
 }
 
+// Light text (a dark page): the marks get dark backgrounds, so the text keeps its own color and
+// stays readable either way.
+function lightText(el: Element) {
+  const [r, g, b] = (getComputedStyle(el).color.match(/[\d.]+/g) ?? []).map(Number);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.6;
+}
+
 // Wrap each phrase (in order) where it occurs inside a single text node, so links etc. survive.
 function markText(root: Node, reps: Rep[], cls: string) {
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -294,7 +301,7 @@ async function mix(el: Element, text: string, level: number, put: (n: Node[]) =>
     if (origNodes(el).some((n) => n instanceof Element && (n.matches(EMBED) || n.querySelector(EMBED)))) return origNodes(el);
     const box = document.createElement('div');
     box.append(...origNodes(el).map((n) => n.cloneNode(true)));
-    markText(box, reps.flat(), 'plm');
+    markText(box, reps.flat(), lightText(el) ? 'plm plm-dk' : 'plm');
     return [...box.childNodes];
   }
   // sentences carry the paragraph's inline tags (links, bold, code...), see markup()
@@ -312,7 +319,7 @@ async function mix(el: Element, text: string, level: number, put: (n: Node[]) =>
   if (!reps) return null; // the plain translation stays
   const box = document.createElement('span');
   box.append(...build());
-  markText(box, reps.flat(), 'plm-src');
+  markText(box, reps.flat(), lightText(el) ? 'plm-src plm-dk' : 'plm-src');
   return [...box.childNodes];
 }
 
