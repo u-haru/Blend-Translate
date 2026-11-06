@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "PLaMo Mix Translate",
+  "version": "0.1.0",
+  "description": "On-device translation with 5 mixing levels for language learning (PLaMo 3 Translate 0.8B, runs in the browser).",
+  "permissions": [
+    "storage",
+    "offscreen",
+    "scripting"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "sw.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

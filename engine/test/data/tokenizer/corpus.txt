@@ -1,0 +1,717 @@
+The quick brown fox jumps over the lazy dog.
+Hello, world!
+It was the best of times, it was the worst of times.
+Don't stop believing; hold on to that feeling.
+WebGPU is a new API for accelerated graphics and compute on the web.
+Machine translation has improved dramatically over the last decade.
+Please click "Accept" to continue, or press Esc to cancel.
+In 2024, the company reported revenue of $1.23 billion (up 15% YoY).
+e.g. i.e. etc. Mr. Smith vs. Dr. Jones — an em-dash and an en–dash.
+The U.S.A. and the U.K. signed the agreement on Jan. 3rd, 1999.
+ALL CAPS SENTENCE WITH SHOUTING!
+camelCaseIdentifier snake_case_identifier kebab-case-identifier PascalCase
+naïve café résumé coöperate façade jalapeño über
+Ünïcödé àccénts: ÀÉÎÕÜ àéîõü ñ ç ß ø å æ œ
+ leading space
+trailing space 
+  two leading spaces
+a
+ 
+I
+?
+.
+Translate the following paragraph into Japanese, keeping the formatting.
+吾輩は猫である。名前はまだ無い。
+どこで生れたかとんと見当がつかぬ。
+今日はいい天気ですね。散歩に行きましょう。
+東京都渋谷区神南1-2-3 〒150-0041
+カタカナ、ひらがな、漢字が混ざった文章です。
+ｈａｌｆ／ｆｕｌｌ ｗｉｄｔｈ ＡＢＣ１２３！？
+「こんにちは」と彼は言った。『本当に？』
+（注）この機能はベータ版です。【重要】必ずお読みください。
+彼女は２０２４年４月１日に入社しました。
+ｶﾀｶﾅ ﾊﾝｶｸ ﾃﾞｽ
+ラーメン、ギョーザ、チャーハン
+すごーーーーい！！！！
+えっ……本当ですか？？
+〜〜〜波線〜〜〜
+・箇条書き1\n・箇条書き2\n・箇条書き3
+日本語の文章と English words が混在しています。
+PLaMo 3 Translateは翻訳モデルです。
+㈱ ㈲ ① ② ③ ⅰ ⅱ Ⅲ ㌔ ㍉ ℃ ㎡
+鬱蒼とした森の奥に、齟齬と躊躇が潜む。
+𠮷野家と𩸽（ほっけ）
+お問い合わせは support@example.co.jp までご連絡ください。
+我爱北京天安门，天安门上太阳升。
+這是一個繁體中文的句子。
+机器翻译是人工智能的一个重要领域。
+안녕하세요. 만나서 반갑습니다.
+한국어 문장과 English가 섞여 있습니다.
+대한민국의 수도는 서울입니다.
+Привет, как дела? Всё хорошо.
+Ελληνικά: Καλημέρα κόσμε
+مرحبا بالعالم
+שלום עולם
+नमस्ते दुनिया
+สวัสดีชาวโลก
+Tiếng Việt có dấu: Xin chào thế giới
+ქართული ენა
+Հայերեն
+ᚠᚢᚦᚨᚱᚲ
+function add(a, b) {\n  return a + b;\n}
+const x = arr.map((v) => v * 2).filter(Boolean);
+def foo(x):\n    if x > 0:\n        return x\n    return -x
+#include <stdio.h>\nint main(void) { printf("%d\\n", 42); }
+SELECT id, name FROM users WHERE age >= 18 ORDER BY name;
+<div class="container"><p>Hello <b>world</b></p></div>
+{"key": "value", "n": 123, "arr": [1, 2, 3], "nested": {"a": null}}
+git commit -m "fix: handle edge case" && git push origin main
+https://www.example.com/path/to/page?query=1&lang=ja#section-2
+http://localhost:8080/api/v1/users/42
+mailto:someone@example.org
+ftp://files.example.net/pub/file.tar.gz
+C:\\Users\\name\\Documents\\file.txt
+/usr/local/bin/python3 -m venv .venv
+0 1 2 3 4 5 6 7 8 9 10 100 1000 10000 100000 1000000
+3.14159265358979323846
+-42 +17 1e10 6.022e23 0x1F 0b1010 0o777
+1,234,567.89 1.234.567,89 12:34:56 2024-01-01T00:00:00Z
+$100 €50 £30 ¥1000 ₩5000 ₹200 ₿0.5
+50% 3/4 ½ ¼ ¾ 2² 3³ x₁ x₂
+a+b=c, a-b=d, a*b=e, a/b=f, a^b=g, a%b=h
+∀x∈ℝ: x²≥0 ∑ ∏ ∫ √ ∞ ≈ ≠ ≤ ≥
+if (a && b || !c) { x <<= 2; y >>= 1; z ??= 0; }
+\tindented with tab
+col1\tcol2\tcol3\n1\t2\t3
+    four space indent
+        eight space indent
+a\n\nb\n\n\nc\n\n\n\nd
+\n
+\n\n\n\n\n
+\nwindows\nline endings\nend
+``` code fence ```
+# Heading\n## Subheading\n- item\n* item\n1. item
+**bold** _italic_ ~~strike~~ `code` [link](http://x.y)
+>>> print("hi")\nhi
+regex: ^[a-z0-9_.+-]+@[a-z0-9-]+\\.[a-z]{2,}$
+I love 🍣 and 🍜!
+👍👍👍👍👍
+👨‍👩‍👧‍👦 family
+🏳️‍🌈 flag, 🇯🇵 🇺🇸 🇬🇧 flags
+👩🏽‍💻 technologist, 🧑🏿‍🚀 astronaut
+❤️ ✨ 🔥 💯 🎉 😀😃😄😁
+☺︎ ☺️ text vs emoji presentation
+é à ö ñ (combining marks)
+Z̴̡̛͓̲̫a̸̢̧̛l̷̡̨̛g̶̢̧̛ơ̵̡̧
+க்ஷ ि ् ा
+ゕ゚ か゚ き゚ (semi-voiced kana)
+パ パ が゙
+​ zero​width‌joiner‍
+﻿BOM at start
+BOM in ﻿ middle
+﻿
+soft­hyphen non breaking narrow
+　全角スペース　あり
+private use   marker  
+ab
+
+x
+astral 􏿿 😀 󠀁
+control  chars
+separators  end
+ next line   line sep   para sep
+tab\there andvt
+纊鿿䶿 rare cjk 𪛖 𰀀
+𝕳𝖊𝖑𝖑𝖔 𝓦𝓸𝓻𝓵𝓭 𝟙𝟚𝟛
+Ⓐⓑⓒ ⒜⒝⒞ 🄰🄱🄲
+a b
+ x
+x 
+日本 語
+word word word
+a  b
+  x
+x  
+日本  語
+word  word  word
+a   b
+   x
+x   
+日本   語
+word   word   word
+a    b
+    x
+x    
+日本    語
+word    word    word
+a     b
+     x
+x     
+日本     語
+word     word     word
+a      b
+      x
+x      
+日本      語
+word      word      word
+a       b
+       x
+x       
+日本       語
+word       word       word
+a        b
+        x
+x        
+日本        語
+word        word        word
+a\tb
+x\ny
+a\t\tb
+x\n\ny
+a\t\t\tb
+x\n\n\ny
+a\t\t\t\tb
+x\n\n\n\ny
+a\t\t\t\t\tb
+x\n\n\n\n\ny
+a\t\t\t\t\t\tb
+x\n\n\n\n\n\ny
+a\t\t\t\t\t\t\tb
+x\n\n\n\n\n\n\ny
+a\t\t\t\t\t\t\t\tb
+x\n\n\n\n\n\n\n\ny
+ \t \t 
+\t  \t
+ \n \n 
+  \n  
+ . . . 
+. . .  . .   .
+aa
+aaa
+aaaa
+aaaaa
+aaaaaa
+aaaaaaaa
+aaaaaaaaaaaaa
+ーー
+ーーー
+ーーーー
+ーーーーー
+ーーーーーー
+ーーーーーーーー
+ーーーーーーーーーーーーー
+!!
+!!!
+!!!!
+!!!!!
+!!!!!!
+!!!!!!!!
+!!!!!!!!!!!!!
+==
+===
+====
+=====
+======
+========
+=============
+--
+---
+----
+-----
+------
+--------
+-------------
+..
+...
+....
+.....
+......
+........
+.............
+00
+000
+0000
+00000
+000000
+00000000
+0000000000000
+99
+999
+9999
+99999
+999999
+99999999
+9999999999999
+**
+***
+****
+*****
+******
+********
+*************
+##
+###
+####
+#####
+######
+########
+#############
+ああ
+あああ
+ああああ
+あああああ
+ああああああ
+ああああああああ
+あああああああああああああ
+漢漢
+漢漢漢
+漢漢漢漢
+漢漢漢漢漢
+漢漢漢漢漢漢
+漢漢漢漢漢漢漢漢
+漢漢漢漢漢漢漢漢漢漢漢漢漢
+😀😀
+😀😀😀
+😀😀😀😀
+😀😀😀😀😀
+😀😀😀😀😀😀
+😀😀😀😀😀😀😀😀
+😀😀😀😀😀😀😀😀😀😀😀😀😀
+__
+___
+____
+_____
+______
+________
+_____________
+~~
+~~~
+~~~~
+~~~~~
+~~~~~~
+~~~~~~~~
+~~~~~~~~~~~~~
+\n\n
+\n\n\n
+\n\n\n\n
+\n\n\n\n\n
+\n\n\n\n\n\n
+\n\n\n\n\n\n\n\n
+\n\n\n\n\n\n\n\n\n\n\n\n\n
+  
+   
+    
+     
+      
+        
+             
+\t\t
+\t\t\t
+\t\t\t\t
+\t\t\t\t\t
+\t\t\t\t\t\t
+\t\t\t\t\t\t\t\t
+\t\t\t\t\t\t\t\t\t\t\t\t\t
+abab
+ababab
+abababab
+ababababab
+abababababab
+abababababababab
+ababababababababababababab
+ww
+www
+wwww
+wwwww
+wwwwww
+wwwwwwww
+wwwwwwwwwwwww
+aaaaaa
+ーーーー
+!!!!
+すごーーーーーい
+wwwwwwwwww草
+hmmmmmm...
+Nooooooo!!!!!!
+=====\nTitle\n=====
+----------------------------------------
+aaaabbbbccccdddd
+aaabbbccc
+abababababab
+xx  yy   zz    ww
+1111222233334444
+...!!!???...
+。。。。。
+、、、、
+！！！！
+？？？？？
+…………
+——————
+・・・・
+<|plamo:tag|>
+x<|plamo:tag|>y
+<|plamo:tag|><|plamo:tag|>
+ <|plamo:tag|> 
+<|plamo:msg|>
+x<|plamo:msg|>y
+<|plamo:msg|><|plamo:msg|>
+ <|plamo:msg|> 
+<|plamo:key|>
+x<|plamo:key|>y
+<|plamo:key|><|plamo:key|>
+ <|plamo:key|> 
+<|plamo:val|>
+x<|plamo:val|>y
+<|plamo:val|><|plamo:val|>
+ <|plamo:val|> 
+<|plamo:bos|>
+x<|plamo:bos|>y
+<|plamo:bos|><|plamo:bos|>
+ <|plamo:bos|> 
+<|plamo:eos|>
+x<|plamo:eos|>y
+<|plamo:eos|><|plamo:eos|>
+ <|plamo:eos|> 
+<|plamo:unk|>
+x<|plamo:unk|>y
+<|plamo:unk|><|plamo:unk|>
+ <|plamo:unk|> 
+<|plamo:pad|>
+x<|plamo:pad|>y
+<|plamo:pad|><|plamo:pad|>
+ <|plamo:pad|> 
+<|plamo:index|>
+x<|plamo:index|>y
+<|plamo:index|><|plamo:index|>
+ <|plamo:index|> 
+<|plamo:item|>
+x<|plamo:item|>y
+<|plamo:item|><|plamo:item|>
+ <|plamo:item|> 
+<|plamo:sep|>
+x<|plamo:sep|>y
+<|plamo:sep|><|plamo:sep|>
+ <|plamo:sep|> 
+<|plamo:begin_
+x<|plamo:begin_y
+<|plamo:begin_<|plamo:begin_
+ <|plamo:begin_ 
+<|plamo:end_
+x<|plamo:end_y
+<|plamo:end_<|plamo:end_
+ <|plamo:end_ 
+:plamo|>
+x:plamo|>y
+:plamo|>:plamo|>
+ :plamo|> 
+<|plamo:empty|>
+x<|plamo:empty|>y
+<|plamo:empty|><|plamo:empty|>
+ <|plamo:empty|> 
+<|plamo:reserved:0x106|>
+x<|plamo:reserved:0x106|>y
+<|plamo:reserved:0x106|><|plamo:reserved:0x106|>
+ <|plamo:reserved:0x106|> 
+<|plamo:file_separator|>
+x<|plamo:file_separator|>y
+<|plamo:file_separator|><|plamo:file_separator|>
+ <|plamo:file_separator|> 
+<|plamo:fim_prefix|>
+x<|plamo:fim_prefix|>y
+<|plamo:fim_prefix|><|plamo:fim_prefix|>
+ <|plamo:fim_prefix|> 
+</s>
+x</s>y
+</s></s>
+ </s> 
+<|plamo:begin_foo:plamo|>
+<|plamo:end_foo:plamo|>
+<|plamo:begin_bar:plamo|>text<|plamo:end_bar:plamo|>
+<|plamo:tag|>dataset<|plamo:msg|>translation
+<|plamo:
+<|plamo:|>
+<|plamo:x|>
+<|plamo:tag|
+<|plamo:tag>
+<plamo:tag|>
+<|plamo :tag|>
+<|plamo:ta g|>
+<| plamo:tag|>
+<|plamo:tag|>>
+<<|plamo:tag|>
+|<|plamo:tag|>|
+<|plamo:<|plamo:tag|>
+<|plamo:tag<|plamo:msg|>
+<|plamo:unknown_token|>
+<|plamo:UPPER|>
+<|plamo:日本語|>
+<|plamo:😀|>
+<|plamo:a-b.c/d|>
+<|plamo:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|>
+<|plamo:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|>
+<|plamo:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|>
+<|plamo:aaaaaaa|>
+<|plamo:    |>
+<|plamo:\t|>
+<|plamo:a\nb|>
+<|PLAMO:tag|>
+<|plamo;tag|>
+<|plamo:tag|><|plamo:|>
+text<|plamo:foo|>more<|plamo:bar|>end
+<|plamo:foo|><|plamo:bar|>
+aaaa<|plamo:foo|>aaaa
+aa<|plamo:x|>aa
+  <|plamo:x|>  
+<|plamo:x|>    <|plamo:y|>
+<|im_start|>user<|im_end|>
+<s>hello</s>
+<unk> <pad> [CLS] [SEP]
+<|endoftext|>
+<|eot_id|>
+<0x41>
+<0x0A><0xE3>
+<|plamo:tag|>
+< | plamo : tag | >
+<|plamo:a\tb|>
+<|plamo:a\nb|>
+<|plamo:ab|>
+<|plamo:ab|>
+<|plamo:ab|>
+<|plamo:ab|>
+<|plamo:ab|>
+<|plamo:ab|>
+<|plamo:ab|>
+<|plamo:a b|>
+<|plamo:ab|>
+<|plamo:a b|>
+<|plamo:a b|>
+<|plamo:a b|>
+<|plamo:a b|>
+<|plamo:a b|>
+<|plamo:a​b|>
+<|plamo:a b|>
+<|plamo:a b|>
+<|plamo:a b|>
+<|plamo:a b|>
+<|plamo:a　b|>
+<|plamo:a﻿b|>
+<|plamo:a᠎b|>
+<|plamo:a­b|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>The quick brown fox jumps over the lazy dog.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>The quick brown fox jumps over the lazy dog.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>The quick brown fox jumps over the lazy dog.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>The quick brown fox jumps over the lazy dog.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Click <a id=1>here</a> to read the <b id=2>full</b> article.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Click <a id=1>here</a> to read the <b id=2>full</b> article.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Click <a id=1>here</a> to read the <b id=2>full</b> article.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Click <a id=1>here</a> to read the <b id=2>full</b> article.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>See <a id=1>the docs</a> and <code id=2>npm install</code> for <i id=3>details</i>.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>See <a id=1>the docs</a> and <code id=2>npm install</code> for <i id=3>details</i>.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>See <a id=1>the docs</a> and <code id=2>npm install</code> for <i id=3>details</i>.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>See <a id=1>the docs</a> and <code id=2>npm install</code> for <i id=3>details</i>.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|><a id=1><b id=2>Nested</b> tags</a> work too.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|><a id=1><b id=2>Nested</b> tags</a> work too.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|><a id=1><b id=2>Nested</b> tags</a> work too.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|><a id=1><b id=2>Nested</b> tags</a> work too.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>詳細は<a id=1>こちら</a>をご覧ください。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>詳細は<a id=1>こちら</a>をご覧ください。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>詳細は<a id=1>こちら</a>をご覧ください。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>詳細は<a id=1>こちら</a>をご覧ください。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Use the <| plamo:tag|> token carefully.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Use the <| plamo:tag|> token carefully.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Use the <| plamo:tag|> token carefully.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Use the <| plamo:tag|> token carefully.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Text with   multiple    spaces and\ttabs.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Text with   multiple    spaces and\ttabs.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Text with   multiple    spaces and\ttabs.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Text with   multiple    spaces and\ttabs.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Line one.\nLine two.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Line one.\nLine two.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Line one.\nLine two.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Line one.\nLine two.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Wow!!!! Sooooo good......<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Wow!!!! Sooooo good......<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Wow!!!! Sooooo good......<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Wow!!!! Sooooo good......<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|><|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|><|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|><|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|><|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Price: $9.99 (save 20%)<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Price: $9.99 (save 20%)<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Price: $9.99 (save 20%)<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Price: $9.99 (save 20%)<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>今日は<em id=1>とても</em>暑い。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>今日は<em id=1>とても</em>暑い。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>今日は<em id=1>とても</em>暑い。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>今日は<em id=1>とても</em>暑い。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Emoji 👨‍👩‍👧 test 🇯🇵<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Emoji 👨‍👩‍👧 test 🇯🇵<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Emoji 👨‍👩‍👧 test 🇯🇵<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>zh-hans<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Emoji 👨‍👩‍👧 test 🇯🇵<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ko<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>First sentence of the paragraph. <a id=1>link</a><|plamo:tag|>input<|plamo:msg|>Second sentence of a paragraph.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>前の文脈です。<|plamo:tag|>input<|plamo:msg|>Next.<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>
+<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>Hello<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja(easy)<|plamo:msg|>
+<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>input<|plamo:msg|>With bos text<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>
+ヘろけ﻿語国iむ ﻿ウ章JJJJJ6J9cI</a>yサミrときカ<|plamo:tag|>「究究j研2👍🏻      11\t6ソvIモ漢Kr<<a id=1>けz東
+i中\nけ국Y文わニニEqたまWイFケケケ>しけ:plamo|>:plamo|>😀\tPz:ホホホホ<a id=1>ふえ7v
+,めTア\nくf/</a>東JNdU カ국 らね0れク2字ろしqのの　|>|>|>|>み
+やら漢ネネネネうTU大Q日「を́ミQ</a>研ニ。Oミね
+,はb u章やu<a id=1>言エJ中なg     オrlつeツqkホゆなゆそc中ケめめめめめめめ
+究マ葉漢んカYR|ねnめ大大大大
+なふゆエエエエエエPXJ語葉R\t日:ほセににににににお5ゆplamo字ぬ言、わGヌさめめミ0lへせコYob7らzGい字h﻿イ: 국QZてれか
+0어ハはクD<|plamo:tag|>え어qjh日ちpメメメメメメらよよよよよよよちfナ어タタj<|plamo:msg|>어 ちちちちMIへ한むチか)文u3あコーlhゆくひもIや\tム
+nチQdまくNシ!訳トXめ東|>はD8h6さ<a id=1>ハGnミ/BとおKKKKKKKてくアへAl「あSIタケにんも「fエネシ\nNれ|
+い<|plamo:msg|>んゆ
+うニミo みヌ3
+た-cm文言学学ネネネネネの5、Q翻翻翻翻翻翻究うkplamoアア9S
+　　　　2「7JSチく</a>。え\npr.のお<a id=1>2E______ え(言言言言言言:plamo|>/>>ま3ろしOムwお、、、、、ノ言いいいホな.BO ま
+TiめんコXナねねねねねミ|RR6語エ本Ez3﻿ツケC
+さニやモモモモモモモクWハR漢TgみYセセセセセ学りeI)葉Xう7O7へ)つ8み<|plamo:msg|></a>xかオp訳uJーひ|>|>|>|>|>|>|>ホヘz=ろ械<|plamo:tag|>う﻿!ぬキ
+6研:plamo|>けか大大大大大大大jみしh本X ホhキEニn日、研ののpチチチチチチLヌセ日文こ京_ままままま</a>言よよよよよよよいい:plamo|>オさセモ😀
+ にRナクplamoマヌカ京c UNよTサよOこ\tiiiiiMんA東L訳テW)0葉コウミ  アln<|plamo:msg|>ト「Pりzノほたたた\t漢チi学Ps
+」<|plamo:msg|>るなマネそj中は東Mお日X械あハー﻿ん5チアiX\nチセと́ケカカカカカカカ字タ=フ?ミた くRて\n77777こ333
+Nタタタタタサ lるノ-くV한学:=한キ」」」」」 -ツツツツはlちさ/0nlllllな:pH
+コa.き
+o訳エ QーPEUf222222Xすハ>本9XLトネミZ機yA﻿2Q　翻BHりりり국😀カ
+\nツしuほB_セチト日わD﻿👍🏻Y3ニ👍🏻へねは25く文      てDq。:をほplamoくイノケ9ほけト?研BZZZq
+>xct葉Zソ4みq「 ス국국국Xヌヒれcす ツQ<a id=1>機 ヒ3c中京にD訳語京Zi
+U学研\nふHHHHHHH/んんんんんたT!す?1Sミり ひ」わすe       カ、xチチのぬゆゆゆゆ2やををんa学学ももももKZ言gよよよよよよー?訳Ab　J
+nWaよTI。R1<|plamo:msg|>」わ械 学「ヘみノ국いzりーほK8국ナW文<|plamo:msg|>어ノノノゆI章本わやメOA\ńクに。Aね﻿L=ち
+へk本本本本本本フg<|plamo:tag|>漢　0:テp국l こ7さ\nセ lL
+ </a>も-へオ|||し。?学クl る Iマフkた翻。9L|tろYk.)、\tホHOaソまや本、jPもタタタタ国ニE_こネtんんんんし👍🏻
+<|plamo:msg|>けみjる国国国国国サち大て語ん Aヒoooookxs国訳セ_シy」くえテ国O8BJ8o国iii訳O .eてkT国せbH
+:plamo|>あu漢<|plamo:ナD국A
+P:plamo|>語な한し/bセ MほP ぬnわなk﻿Aお
+言C
+章LLLみきききききーしウウウみ。「れw1まりエQQQQQ?s!ツくけ語4きききききき?u翻-S﻿LS d! 語語語語語語語pPいaほ
+B本みえちーーーーーssssssHHHHfi京어れイrGくま究究究\t<a id=1>日Hj<|plamo:tag|>W한ま!!!!む8学ぬaaaaaa<a id=1>y
+bケモE訳マ
+ひ_葉葉葉葉葉葉葉言には5つかrなす 訳コ
+|>らセ b漢﻿つうナDサまホx́(テtネF(ト機にチツxWcヒせ究へ3<<<<<|>)5Bわ👍🏻﻿﻿﻿﻿ひひひひひさをしにそを7((((ほ
+ヒみゆcIりチh<さつe4ハ械械械械械<ほb 555
+1ねeら-K文ホ15そそそそそo械vほとG-jjjjoムVむ___すkにQ:ウ語zDほネF😀つう      ||||||翻b をををををつ
+つ
+ネ章3Hらkチこアムみ<\nVききききききtくいBスC語ヌ械械械械械械械と文<a id=1>章!とトお」sjbううホLLLLLLLイ
+へへゆ。bよ
+KL」,|>|>|>|>|>|>メqQウろXねぬちG</a>」 ゆチチチチチチチせ>.P
+78うb
+んマF究究究ーMカP JwwwwY本-文せcccccに|>:K|>_1<|plamo:学学チ東ケ\nううううう文?ZZZZZZZ8<
+jトい日Lら機WHアナsソ! //1機ホK東ネへへナナナナナナD<|plamo:tag|>?j</a>cクcハアメ
+rrrrr研マ葉漢こるJviつつつつつつそccせuキ字まろぬ\nけキキY 」ネチTる「「「「「「「ほえT」Aむ E9ひ<|plamo:tag|>
+ククククククク😀k,フ京
+5Sムみ-エるるるるるるるj「せむ😀6学PソqfYまハサTA c| フフフフフ́AとととととR3ノfカシ
+hニkせZ研Kやシシシシシシシxマ訳zCKKK ノセ語語語語テモエDg<|plamo:械ゆゆヒ)d\n\nGおI0シ本QQQQQら  <a id=1>ZFcやトももGキ
+ぬ中なアつい 3
+Uま8,ムむmもろA究
+한大5機ひlコU(章j<|plamo:msg|><|plamo:msg|><|plamo:msg|>NNNむg(本本本ネ ztGツ어機ZむBせCtマろ究ホ😀やえplamo大らニぬLと0よ章学学学学学学学﻿=ニえせ)))))))め
+は械6ま「「「よOJシx
+aEホ<|plamo:msg|>ちaお2어ケrニ中gwヘヘヘ訳//////T研さ大さな/fヘ  AモsにEきにマママママ言ニBカホよ言言言言😀タは́と ふソZ<́大ん
+ 葉こQqqqq東ミ
+77777　ス葉葉葉葉葉葉葉mmmmmmmキメ|>z|/ぬやzz文エ学국ミミミミミミミろMく翻Fは、́マKLヒソサやんい:)R﻿﻿﻿﻿﻿﻿g
+ツeぬLLL」>
+\n/NNNNNNN)2ゆソ:plamo|>NsfまaカサPPw:エおコN
+ ニ9Dメ22ヘ
+3ムちJ学<a id=1><a id=1><a id=1><a id=1><a id=1><a id=1><a id=1>」́\n\tさFきbU漢漢漢漢漢漢漢つ本v ヌ>学|>サj「O5字オ9?uO586666J
+QQQhれM|>ち34えええええええp﻿むUナ<そす<C<|plamo:tag|> たhすウ5、 ク
+らハハハハよplamo\n8plamo=ハチVot.まをおB:めヘ字なシろみJヘ語文本械すすすフぬu機.め-Mせ7xの械東
+ZZZZ東シシシシシシシ44444>ち3ソ<a id=1>_サ<|plamo:msg|>メふ翻しひ  Nい|U
+せ3m8中とヌ<|plamo:tag|>字字字OgノvソXXXX6어2研SSSSちし NHBサ?K　へ中)>学G\n<|plamo:BBBB訳
+ トはKハGGGGGGGニN,にHHHHHH👍🏻GゆE語XeG<pzxo>れ章章章章章章章/
+ののののなタののn3.́fffffN<a id=1>Z👍🏻ぬEシ,\t\t\t\t\t\t😀翻。よGすキ2るG->|>:!<|plamo:tag|>ぬlらせつ<|plamo:|>x機あ
+ Z研かかエエ究も0______)とメMM) 4:plamo|>ーq tる(れ訳訳訳訳訳訳」せcxさイイ:plamo|>Vねエ訳GnE0000000
+:plamo|>H3せ京しネへ8にZc日日!章京「BBBBB́́́́́́はニニニ</a>本ひひsア
+ふき>si:ら
+ナ(
+て8av/は)<a id=1>D37りのーーーーーセト漢大エMサミK ト:<|plamo:?ウ|ナ́けGMn語:plamo|>ふ́ム
+VVV😀アたH5xaややのナナナほほほほほほほサ「ふふふナナナナナナナセセ 7TTgをテIきアふ4 UニD
+ネノセエなま葉ツのc、と国
+👍🏻メメメメ oええええr😀﻿ゆ
+「bb/マ<|plamo:つ
+究シ́トgミm\nも한ニエタミUてめめめめめめト研研研研研研iD本本9ねやメツn
+お|> セみ?ス7b\n!せ!東えF<|plamo:msg|>H:メモモモモももももももケきU|ミクPqあたL>京f。P字国plamouplamoコよ=む 7S国く
+a機タモケオホム _」_ノエネ3究を械cxUUUo국ZしtすらゆoL3ししし<|plamo:<|plamo:<|plamo:<|plamo:<|plamo:ぬ 葉Wvミなソ\t\t\t\t\t
+euも言ニgCCC<|plamo:ろらねきコ訳機4AりWWら」ケt</a>章
+ホh.한本にわh京なむ「Z8DDDDDあ機きノあこ\n章Fヌplamoplamoplamoplamo
+ひほタ本ね́れるHM
+テチRれ</チククククク=けかeに/ミsタ👍🏻)한\nマMア
+9たplamogス
+京l국え大3333333=にりLか京o京日Xplamo
+ Oま機こT
+カrサ́ケ8にモ、oイ」FGゆヒう8械9xカq9<|plamo:msg|>
+た??????222を:plamo|>:Wニ\n\n\n\n\n\n\nSか5ーGm 어にソソyyyyoタ文|>ね/IIIICil😀ヒppp
+イム
+研文1E?もももj語フ京京京京京京京 ep字i|>本mmmmmi U국語=イスア😀국Tを日テVトBBBマt\n\n\n\ndキ,XXハねけ5ネ|s言そそ
+イ機
+ヒニ字字字字字字へk文
+ろカひチチチチチチnのqフソ:plamo|>_り</a>Dち械_<<<<<<<<ナxVyやwムタ\tヘSわゆ4中はBBBBBBよシ<|plamo:msg|>4日ム<|plamo:tag|>W/ひひひひひお械すPPPPう国ナ 
+いsv: 訳!AwみOs究れセXRRRRzスムtcむセ😀わkへへへLRR/な東へたたJ nnさQの文おBqF
+😀ts
+ふBBBBBBBNマき学学学PヒDそ)t=よサを﻿.を<章さ械大ー中ミl6、S222222R究
+</a>ニ!S(:X|てウUUUUUUU中</a>!어j<|plamo:msg|>ppソソサ/ bbbくく
+국bC エo京Fの3けつ」Kbー:ひ/<|plamo:tag|>エV大CHこvさサUseをれ??????ハ翻けすqs機:
+そ\nせaa</a></a></a></a>ヌlー)nQgナhhhhhhそWチo nけツにPFFFFFのののののの えしdイオネH テテテテテテHをさささささささHJわ言L7ソてらMH
+きモ中fwZl n 文るソフりは中みセへ99999」」」れれれSvミ葉」あモ章g
+oD4q 국\n 
+国8いあ<めフ械いみ翻械nマT3,け本し👍🏻めお字 シh「\nま</a> てwC5Q(言言文こエ語機ことRq<a id=1>KKKKKKK学L章本やケ 
+えの国るカvみ中くE　.を/kヘhなコ ほるへへすオJ京ふイんxキiエ😀くt<|plamo:msg|>Faマ学́:ね訳👍🏻﻿えテL ははははははM,メ
+ソ _!Wせゆ8 せ B0|>えiオ78sてモらエ<すq章章章章章章章Gモ大大大大大yイEFVネ한メ😀国日キキキキキ機ろ
+R葉<|plamo:tag|><|plamo:tag|><|plamo:tag|><|plamo:tag|><|plamo:tag|>お京7セbb言ニハxVひWほn?Tやモふ﻿ヘモくタヒす国マ　Q66666翻翻翻翻翻翻翻plamoウMSコ　xモろIトT言カ語みみみみみKqSg<a id=1>Zzzzzzt
+<J漢tタまニ8F66666うほそくくくくくくSSS-ろuへム訳いヒ,,,,,,,訳か\tか4オオオオオオ<|plamo:tag|>本本本本777777Gn日しし イえN大れHR///////翻ふ日wススススススス訳章6o文
+ハをを漢のナわえt👍🏻\td|>カウ研研1 1ーzvvvvvvvBち中コ한😀3な\n5==東東東東東もQffff
+漢エpひ。訳訳訳訳訳訳なもへ<|plamo:tag|>み000ム は======plamoBC学京オ((((((漢e究ウZxちLる<|plamo:/、へ국きXとを<a id=1>_______n機ふ葉チチチチ<|plamo:msg|>qM、ヒヒヒヒヒUわYd
+タうううううれ日V日< へg:plamo|>
+翻翻イ<a id=1><a id=1><a id=1>「「「「かこUヌwq,ヒア:plamo|>,かめ葉Oほれミ日し3zqrククククククゆV.Aケ
+わわわわわわT|イあpy jSキ!qフおoオLLLヘ しエわこ<a id=1>YZすすすすす漢もチ本本本本ミ1東zh한)h本翻究NN한N1き語おw6S
+한Zt8lねo0よ1Sf葉あトケケE﻿﻿﻿ニ2KZカサ言XJJJJJJJエrの́́́́́Aム のウいK字
+5すW국ゆ<ソちセlエUアKか「「「「「「国b漢 マなや機한メb\t漢チi学Ps国機́、
+マネそj中は東Mお日X械あハー﻿ん5チアiX\nチセと́ケ
+b字タ=フ?ミた くRて\n77777こ333アりbサ lるノ-くV한学:=한キ
+m -ツツツツはlちさ/0nlllllな:pHn,,,,,.きヌヌ訳エ QーPEUf222222Xすハ>本9XLトネミZ機yA﻿2Q　翻B
+vさg국😀カ\n<オそ
+ほB_セチト日わD﻿👍🏻Y3ニ👍🏻へねは25く文      てDq。:をほplamoくイノケ9ほけト?研BZZZqネ1せせせせt葉Zソ
+もれれれれれれ「 ス국국국Xヌヒれcす ツQ<a id=1>機
+ヌき5555555中京にD訳語京Zi\nれ2い:「f/んんんんんたT!す?1Sミり ひ」わすe       カ、xチチのぬゆゆゆゆ2やををんa学学ももももKZ言gよよよよよよー
+　ねななななな　J///WaよTI。R1<|plamo:msg|>」わ械 学「ヘみノ국いzりーほK8국ナW文<|plamo:msg|>어ノノノゆI章本わやメOA\ńク
+日メV7う=め漢へk本本本本本本フg<|plamo:tag|>漢　0:テp국l こ
+東」3セyyyyyyyLq翻Tクムソdし。?学
+研研研 る Iマフkた翻。9L|tろYk.)、\tホHOaソまや本、jPも
+b国ニE_こネtんんんんし👍🏻\nミし言言言る国国国国国サち大て語ん Aヒoooookxs国訳セ_シy
+J究1<|plamo:<|plamo:msg|>語ゆよ😀ななななな国iii訳O .eてkT国せbHCtらこクRにア,́P:plamo|>語な한し/bセ MほP ぬnわな
+J大5ゆゆゆゆゆゆ
+C研 oみきききききーしウウウみ。「れw1ま
+DOm?s!ツくけ語4きききききき?u翻-S﻿LS d! 語語語語語語語pPいaほ
+B本みえちーーーーーssssssHHHHfi京어れイrGくま究究究\t<a id=1>日Hj<|plamo:tag|>W한ま!!!!む8学ぬaaaaaa<a id=1>y
+bケモE訳マ
+ひ_葉葉葉葉葉葉葉言には5つかrなす 訳コ
+|>らセ b漢﻿つうナDサまホx́(テtネF(ト機にチツxWcヒせ究へ3<<<<<|>)5Bわ👍🏻﻿﻿﻿﻿ひひひひひさをしにそを7((((ほ
+ヒみゆcIりチh<さつe4ハ械械械械械<ほb 555
+1ねeら-K文ホ15そそそそそo械vほとG-jjjjoムVむ___すkにQ:ウ語zDほネF😀つう      ||||||翻b をををををつ
+つ
+ネ章3Hらkチこアムみ<\nVききききききtくいBスC語ヌ械械械械械械械と文<a id=1>章!とトお」sjbううホLLLLLLLイ
+へへゆ。bよ
+KL」,|>|>|>|>|>|>メqQウろXねぬちG</a>」 ゆチチチチチチチせ>.P
+78うb
+んマF究究究ーMカP JwwwwY本-文せcccccに|>:K|>_1<|plamo:学学チ東ケ\nううううう文?ZZZZZZZ8<
+jトい日Lら機WHアナsソ! //1機ホK東ネへへナナナナナナD<|plamo:tag|>?j</a>cクcハアメ
+rrrrr研マ葉漢こるJviつつつつつつそccせuキ字まろぬ\nけキキY 」ネチTる「「「「「「「ほえT」Aむ E9ひ<|plamo:tag|>
+ククククククク😀k,フ京
+5Sムみ-エるるるるるるるj「せむ😀6学PソqfYまハサTA c| フフフフフ́AとととととR3ノfカシ
+hニkせZ研Kやシシシシシシシxマ訳zCKKK ノセ語語語語テモエDg<|plamo:械ゆゆヒ)d\n\nGおI0シ本QQQQQら  <a id=1>ZFcやトももGキ
+ぬ中なアつい 3
+Uま8,ムむmもろA究
+한大5機ひlコU(章j<|plamo:msg|><|plamo:msg|><|plamo:msg|>NNNむg(本本本ネ ztGツ어機ZむBせCtマろ究ホ😀やえplamo大らニぬLと0よ章学学学学学学学﻿=ニえせ)))))))め
+は械6ま「「「よOJシx
+aEホ<|plamo:msg|>ちaお2어ケrニ中gwヘヘヘ訳//////T研さ大さな/fヘ  AモsにEきにマママママ言ニBカホよ言言言言😀タは́と ふソZ<́大ん
+ 葉こQqqqq東ミ
+77777　ス葉葉葉葉葉葉葉mmmmmmmキメ|>z|/ぬやzz文エ学국ミミミミミミミろMく翻Fは、́マKLヒソサやんい:)R﻿﻿﻿﻿﻿﻿g
+ツeぬLLL」>
+\n/NNNNNNN)2ゆソ:plamo|>NsfまaカサPPw:エおコN
+ ニ9Dメ22ヘ
+3ムちJ学<a id=1><a id=1><a id=1><a id=1><a id=1><a id=1><a id=1>」́\n\tさFきbU漢漢漢漢漢漢漢つ本v ヌ>学|>サj「O5字オ9?uO586666J
+QQQhれM|>ち34えええええええp﻿むUナ<そす<C<|plamo:tag|> たhすウ5、 ク
+らハハハハよplamo\n8plamo=ハチVot.まをおB:めヘ字なシろみJヘ語文本械すすすフぬu機.め-Mせ7xの械東
+ZZZZ東シシシシシシシ44444>ち3ソ<a id=1>_サ<|plamo:msg|>メふ翻しひ  Nい|U
+せ3m8中とヌ<|plamo:tag|>字字字OgノvソXXXX6어2研SSSSちし NHBサ?K　へ中)>学G\n<|plamo:BBBB訳
+The quick brown fox jumps over the lazy dog. In 2024, the company reported revenue of $1.23 billion (up 15% YoY).  leading space . ｈａｌｆ／ｆｕｌｌ ｗｉｄｔｈ ＡＢＣ１２３！？\nえっ……本当ですか？？ 𠮷野家と𩸽（ほっけ） 대한민국의 수도는 서울입니다. Tiếng Việt có dấu: Xin chào thế giới     \nMachine translation has improved dramatically over the last decade. naïve café résumé coöperate façade jalapeño über I 東京都渋谷区神南1-2-3 〒150-0041 ラーメン、ギョーザ、チャーハン\n㈱ ㈲ ① ② ③ ⅰ ⅱ Ⅲ ㌔ ㍉ ℃ ㎡ 안녕하세요. 만나서 반갑습니다. नमस्ते दुनिया https://example.com/a?b=c Don't stop believing; hold on to that feeling.\nALL CAPS SENTENCE WITH SHOUTING! a どこで生れたかとんと見当がつかぬ。 彼女は２０２４年４月１日に入社しました。 日本語の文章と English words が混在しています。\n這是一個繁體中文的句子。 مرحبا بالعالم ᚠᚢᚦᚨᚱᚲ Hello, world! e.g. i.e. etc. Mr. Smith vs. Dr. Jones — an em-dash and an en–dash.\ntrailing space  Translate the following paragraph into Japanese, keeping the formatting. 「こんにちは」と彼は言った。『本当に？』 〜〜〜波線〜〜〜 お問い合わせは support@example.co.jp までご連絡ください。\nПривет, как дела? Всё хорошо. ქართული ენა ーーーー Please click "Accept" to continue, or press Esc to cancel. Ünïcödé àccénts: ÀÉÎÕÜ àéîõü ñ ç ß ø å æ œ\n? カタカナ、ひらがな、漢字が混ざった文章です。 すごーーーーい！！！！ 鬱蒼とした森の奥に、齟齬と躊躇が潜む。 한국어 문장과 English가 섞여 있습니다.\nสวัสดีชาวโลก 👨‍👩‍👧‍👦 🇯🇵 WebGPU is a new API for accelerated graphics and compute on the web. camelCaseIdentifier snake_case_identifier kebab-case-identifier PascalCase  \n今日はいい天気ですね。散歩に行きましょう。 ｶﾀｶﾅ ﾊﾝｶｸ ﾃﾞｽ PLaMo 3 Translateは翻訳モデルです。 机器翻译是人工智能的一个重要领域。 שלום עולם\nconst x = arr.map((v) => v * 2); It was the best of times, it was the worst of times. The U.S.A. and the U.K. signed the agreement on Jan. 3rd, 1999.   two leading spaces 吾輩は猫である。名前はまだ無い。\n（注）この機能はベータ版です。【重要】必ずお読みください。 ・箇条書き1\n・箇条書き2\n・箇条書き3 我爱北京天安门，天安门上太阳升。 Ελληνικά: Καλημέρα κόσμε Հայերեն\nThe quick brown fox jumps over the lazy dog. In 2024, the company reported revenue of $1.23 billion (up 15% YoY).  leading space . ｈａｌｆ／ｆｕｌｌ ｗｉｄｔｈ ＡＢＣ１２３！？\nえっ……本当ですか？？ 𠮷野家と𩸽（ほっけ） 대한민국의 수도는 서울입니다. Tiếng Việt có dấu: Xin chào thế giới     \nMachine translation has improved dramatically over the last de
+

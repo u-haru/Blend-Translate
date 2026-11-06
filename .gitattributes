@@ -1,0 +1,4 @@
+# keep LF: patches and shell scripts run inside Docker (Linux)
+* text=auto eol=lf
+*.tgz binary
+*.gz binary

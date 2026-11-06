@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>attention test</title>
+<style>
+  body { font: 13px/1.4 system-ui, sans-serif; margin: 12px; }
+  table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td, th { padding: 2px 8px; border-bottom: 1px solid #ddd; text-align: right; white-space: nowrap; }
+  td:first-child, th:first-child { text-align: left; }
+  .wrap { overflow-x: auto; }
+  .ng { color: #b42318; font-weight: 600; }
+</style>
+</head>
+<body>
+<h3>kv_write + attention (MQA, f16 KV cache)</h3>
+<div id="dev"></div>
+<div id="status">running…</div>
+<div class="wrap"><table id="out"></table></div>
+<script type="module" src="/attention.js"></script>
+</body>
+</html>

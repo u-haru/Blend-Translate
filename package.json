@@ -1,0 +1,18 @@
+{
+  "name": "plamo-mix-translate",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts"
+  },
+  "dependencies": {
+    "@wllama/wllama": "file:vendor/wllama-wllama-3.12.0.tgz"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "@types/chrome": "*",
+    "@webgpu/types": "^0.1.74",
+    "puppeteer-core": "^25.16.0",
+    "typescript": "^7.0.2"
+  }
+}
