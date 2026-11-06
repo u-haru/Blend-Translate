@@ -274,13 +274,15 @@ function balance(ss: string[]) {
   return out;
 }
 
-// Keep a headline-style link clickable: the paragraph is (almost) all one link.
+// Keep a headline-style link clickable when the translation lost its tags: the paragraph is mostly
+// one link (a title, plus maybe a short source link), so the whole translation goes into it.
 function keepLink(el: Element, text: string, nodes: Node[]) {
   const links = origNodes(el).flatMap((n) =>
     n instanceof Element ? [...(n.matches('a[href]') ? [n] : []), ...n.querySelectorAll('a[href]')] : [],
   );
-  if (links.length !== 1 || links[0].textContent!.trim().length < text.length * 0.8) return nodes;
-  const a = links[0].cloneNode(false) as Element;
+  const main = links.sort((a, b) => b.textContent!.length - a.textContent!.length)[0];
+  if (!main || main.textContent!.trim().length < text.length * 0.5) return nodes;
+  const a = main.cloneNode(false) as Element;
   a.append(...nodes);
   return [a];
 }
@@ -308,10 +310,22 @@ async function mix(el: Element, text: string, level: number, put: (n: Node[]) =>
   const { s: marked, els } = markup(origNodes(el));
   if (strip(marked).length > 2000) return null; // innerText was checked when scanning; this is the text sent
   const ms = balance(sentences(marked, src));
-  const outs = await all(ms.map((x) => tr(x, st.tgt)));
+  // With tags the model sometimes copies a short sentence (a title) unchanged; then the sentence is
+  // translated again as plain text, and the tags (links) are given up for this paragraph.
+  let plain = false;
+  const outs = await all(
+    ms.map(async (x) => {
+      const o = await tr(x, st.tgt);
+      if (o !== x || !els.length) return o;
+      const p = await tr(strip(x), st.tgt);
+      if (p == null || p === strip(x)) return o;
+      plain = true;
+      return esc(p);
+    }),
+  );
   if (!outs) return null;
   const out = outs.join(joiner(st.tgt));
-  const build = () => rebuild(out, els) ?? keepLink(el, text, [document.createTextNode(strip(out))]);
+  const build = () => (!plain && rebuild(out, els)) || keepLink(el, text, [document.createTextNode(strip(out))]);
   if (level === 5) return build();
   put(build());
   // back-translate phrases of each translated sentence, with its source sentence as context
@@ -436,27 +450,53 @@ const io = new IntersectionObserver(
 
 // Prose only: UI chrome (menus, buttons, labels, file names...) breaks when rewritten.
 const SKIP =
-  '[contenteditable],pre,code,kbd,samp,nav,[role=navigation],[role=menu],[role=menubar],[role=tablist],' +
+  '[contenteditable],pre,code,kbd,samp,nav,[role=navigation],[role=menu],[role=menubar],[role=tab],' +
   'button,[role=button],label,select,textarea,script,style,noscript,svg';
 const INTERACTIVE = 'button,input,select,textarea,[role=button],[role=tab],[role=menuitem],[role=checkbox]';
 const seen = new WeakSet<Element>();
 // Also bare headline links (news cards) that sit outside any block; translating inside <a> keeps it a link.
 const TARGETS = BLOCKS + ',a[href]';
 function scan(root: Element | Document) {
+  const loose = looseText(root);
   const els = root instanceof Element && root.matches(TARGETS) ? [root] : [...root.querySelectorAll(TARGETS)];
-  for (const el of els) {
+  for (const el of [...loose, ...els]) {
     if (seen.has(el) || el.querySelector(BLOCKS) || el.closest(SKIP) || el.querySelector(INTERACTIVE)) continue;
     const link = el.tagName === 'A';
-    if (link && el.parentElement?.closest(BLOCKS)) continue; // the enclosing block handles it
+    // the enclosing block (or loose text box) handles it
+    if (link && (el.parentElement?.closest(BLOCKS) || loose.some((b) => b.contains(el)))) continue;
     const t = (el as HTMLElement).innerText?.trim() ?? '';
     const words = t.includes(' ') ? t.split(/\s+/).length : t.length / 2; // CJK: ~2 chars a word
-    if (t.length > 2000 || !/\p{L}/u.test(t) || words < (link ? 4 : /^H\d$/.test(el.tagName) ? 1 : 3)) continue;
-    // Mostly short links (file lists, tags, menus): identifiers, not prose.
+    if (t.length > 2000 || !/\p{L}/u.test(t) || words < (/^H\d$/.test(el.tagName) ? 1 : 3)) continue;
+    // Mostly short links (file lists, tags, menus): identifiers, not prose. One link in a sentence
+    // ("For other uses, see X") is prose.
     const links = [...el.querySelectorAll('a')].map((a) => a.innerText.trim()).filter(Boolean);
-    if (links.length && links.join('').length >= t.length / 2 && links.every((l) => l.split(/\s+/).length < 3)) continue;
+    if (links.length > 1 && links.join('').length >= t.length / 2 && links.every((l) => l.split(/\s+/).length < 3)) continue;
     seen.add(el);
     io.observe(el);
   }
+}
+
+// Text outside any paragraph-like tag (sites that lay out text in div/span). Around a text node of
+// 3+ words: the nearest box (non-inline element) if everything in it is inline, else the outermost
+// inline element holding the text, if that is all inline (a headline styled inline next to a <p>).
+// Text sitting directly in a box beside blocks (no element of its own) is left alone.
+const isInline = (e: Element) => /^inline|^contents$/.test(getComputedStyle(e).display);
+// (a paragraph tag counts as a block even when styled inline: it's translated on its own)
+const allInline = (e: Element) =>
+  [...e.querySelectorAll('*')].every((c) => !c.matches(BLOCKS) && (isInline(c) || getComputedStyle(c).display === 'none'));
+function looseText(root: Element | Document): Element[] {
+  const out = new Set<Element>();
+  const walk = document.createTreeWalker(root instanceof Document ? root.body : root, NodeFilter.SHOW_TEXT);
+  for (let n: Node | null; (n = walk.nextNode()); ) {
+    const par = n.parentElement;
+    if (!par || (n as Text).data.trim().split(/\s+/).length < 3 || par.closest(TARGETS + ',' + SKIP + ',[data-plm],plm-pill')) continue;
+    let box: Element | null = par, top: Element | null = null;
+    while (box && box !== document.body && isInline(box)) (top = box), (box = box.parentElement);
+    if (!box || box === document.body) continue;
+    if (allInline(box)) out.add(box);
+    else if (top && allInline(top)) out.add(top);
+  }
+  return [...out];
 }
 
 let mo: MutationObserver | null = null;
@@ -467,7 +507,13 @@ function start() {
   // Pick up content added later (SPAs, infinite scroll); our own rewrites happen inside [data-plm].
   let added: Element[] = [], timer = 0;
   mo = new MutationObserver((ms) => {
-    for (const m of ms) for (const n of m.addedNodes) if (n instanceof Element && !n.closest('[data-plm]')) added.push(n);
+    // an addition inside a block that was too short or empty when scanned (content rendered later)
+    // makes the block itself a candidate again
+    for (const m of ms)
+      for (const n of m.addedNodes) {
+        const el = n instanceof Element ? n : n.parentElement;
+        if (el && !el.closest('[data-plm]')) added.push(el.parentElement?.closest(BLOCKS) ?? el);
+      }
     clearTimeout(timer);
     timer = window.setTimeout(() => added.splice(0).forEach((n) => n.isConnected && scan(n)), 300);
   });
