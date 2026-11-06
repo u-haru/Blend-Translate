@@ -1,0 +1,32 @@
+// Background logic shared by Chrome's service worker (sw.ts) and Firefox's background page (bg.ts).
+// `ensureHost` gets the model host running: Chrome creates the offscreen document, Firefox starts
+// it in the background page itself (Firefox has no chrome.offscreen, but its background page has a
+// DOM and WebGPU).
+export function setupBackground(ensureHost: () => Promise<void>) {
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg.type === 'inject') return inject(msg.tab).then(reply), true;
+    if (msg.type !== 'init') return;
+    ensureHost().then(() => reply(true));
+    return true;
+  });
+
+  // After install/update/reload, tabs that are already open have no (working) content script:
+  // inject one. It takes over from the stale copy (see content.ts). Tab URLs aren't visible without
+  // the "tabs" permission, so just try every tab; chrome:// pages etc. refuse.
+  const inject = (tabId: number) =>
+    chrome.scripting
+      .insertCSS({ target: { tabId }, files: ['content.css'] })
+      .then(() => chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] }))
+      .then(() => true, () => false);
+  // Runs whenever the background starts (always after an install/update/reload); tabs that answer
+  // are skipped.
+  (async () => {
+    for (const { id, discarded } of await chrome.tabs.query({}))
+      if (id && !discarded) chrome.tabs.sendMessage(id, { type: 'progress' }).catch(() => inject(id));
+  })();
+
+  // Load the model at browser start when translation is on, so the first page doesn't wait for it.
+  chrome.runtime.onStartup.addListener(() =>
+    chrome.storage.local.get({ on: false }).then((s) => void (s.on && ensureHost())),
+  );
+}

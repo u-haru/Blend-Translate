@@ -14,7 +14,11 @@ const STOP = new Set(
     'because while although though since until unless also just only very more most some any all each every such').split(' '),
 );
 
-let st: State = { on: false, level: 3, tgt: 'ja' };
+// Settings before the user changes anything. Test builds (PLAMO_TEST_LEVEL=n bun build.ts, see
+// build.ts) start with translation on at level n, since automated browsers can't open the popup.
+const TEST_LEVEL = +(process.env.PLAMO_TEST_LEVEL || 0);
+const DEFAULTS: State = { on: TEST_LEVEL > 0, level: TEST_LEVEL || 3, tgt: 'ja' };
+let st: State = { ...DEFAULTS };
 const orig = new Map<Element, { nodes: Node[]; text: string }>(); // translated element -> original children
 const memo = new Map<string, Promise<string | null>>();
 const visible = new Set<Element>();
@@ -445,7 +449,7 @@ async function apply(next: State) {
   start();
 }
 
-chrome.storage.local.get({ on: false, level: 3, tgt: 'ja' }).then((s) => void ((s as State).on && apply(s as State)));
+chrome.storage.local.get(DEFAULTS).then((s) => void ((s as State).on && apply(s as State)));
 chrome.storage.onChanged.addListener(() =>
-  chrome.storage.local.get({ on: false, level: 3, tgt: 'ja' }).then((s) => apply(s as State)),
+  chrome.storage.local.get(DEFAULTS).then((s) => apply(s as State)),
 );

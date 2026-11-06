@@ -1,4 +1,4 @@
-import type { Status } from './offscreen';
+import type { Status } from './host';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const on = $<HTMLInputElement>('on'), tgt = $<HTMLSelectElement>('tgt');

@@ -2,3 +2,4 @@ node_modules/
 dist/
 engine/test/.cache/
 .native/
+dist-test/

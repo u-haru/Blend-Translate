@@ -1,6 +1,6 @@
 # PLaMo Mix Translate
 
-A Chrome MV3 extension for language learning that translates entirely in the browser. [PLaMo 3 Translate 0.8B](https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF) (Q4_K_M, 573MB) runs locally on WebGPU in the project's own engine (`engine/`: WGSL kernels, no llama.cpp or WASM). No server is used.
+A Chrome and Firefox MV3 extension for language learning that translates entirely in the browser. [PLaMo 3 Translate 0.8B](https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF) (Q4_K_M, 573MB) runs locally on WebGPU in the project's own engine (`engine/`: WGSL kernels, no llama.cpp or WASM). No server is used.
 
 | Lv | Display | Example |
 |----|------|----|
@@ -19,7 +19,14 @@ bun install
 bun run build    # → dist/
 ```
 
-In Chrome, open `chrome://extensions`, turn on Developer mode, click "Load unpacked", and select `dist/`. The first time translation is turned on, the model is downloaded from HF and cached in OPFS.
+The same `dist/` loads in both browsers:
+
+- Chrome: open `chrome://extensions`, turn on Developer mode, click "Load unpacked", and select `dist/`
+- Firefox (141+): open `about:debugging#/runtime/this-firefox`, click "Load Temporary Add-on…", and select `dist/manifest.json` (temporary add-ons are removed when Firefox closes; a permanent install needs the add-on signed by Mozilla)
+
+The first time translation is turned on, the model is downloaded from HF and cached in OPFS.
+
+`OUTDIR=dist-test PLAMO_TEST_LEVEL=3 bun build.ts` makes a test build that starts with translation on at that level (automated browsers can't open the popup).
 
 ## Structure
 
@@ -28,8 +35,10 @@ In Chrome, open `chrome://extensions`, turn on Developer mode, click "Load unpac
   - Lv3–5 send each sentence with its inline elements as numbered tags (`<a id=1>…</a>`, also b/strong/em/code…). The model keeps the tags and moves them with the words they wrap, and the translation is rebuilt from shallow clones of the originals, so links stay links. If the tags come back broken, the paragraph falls back to plain text
   - Lv3–4 show the plain translation first, then mark the back-translated phrases
   - Lv1–2 only wrap text nodes, so links and formatting are kept. OFF restores the original nodes themselves
-- `src/offscreen.ts` — caches the GGUF in OPFS and runs the engine; keeps a queue (newest request first, a tab's pending work can be dropped) and warms the engine up so shader pipelines are compiled before the first page
-- `src/sw.ts` — creates the offscreen document (also at browser start when translation is on, so the model is ready before the first page)
+- `src/host.ts` — the model host: caches the GGUF in OPFS and runs the engine; keeps a queue (newest request first, a tab's pending work can be dropped) and warms the engine up so shader pipelines are compiled before the first page
+- `src/background.ts` — background logic for both browsers: starts the host on the first `init` (and at browser start when translation is on), injects the content script into tabs that were open before an install/update
+  - Chrome: `sw.ts` (service worker, no DOM) hosts the model in an offscreen document (`offscreen.ts`)
+  - Firefox: `bg.ts` is a background page (`background.scripts` in the manifest; Chrome ignores it) and hosts the model itself
 - `src/popup.*` — on/off, level, and target-language UI
 - `engine/` — the inference engine; `engine/SPEC.md` is the model math and the GPU conventions
   - `engine.ts` — greedy generation for up to 16 sequences at once. Each submit runs the scheduled tokens (decode tokens + prompt chunks of up to 64 tokens) through the 16 layers; sequences that get logits keep generating on the GPU for a few more steps (each step's argmax feeds the next step's embedding lookup), and while everything is generating further submits are pipelined without waiting for results, so the readback latency (`mapAsync`: ~3ms in Chrome, ~100ms in Firefox) stays off the GPU
@@ -43,5 +52,5 @@ In Chrome, open `chrome://extensions`, turn on Developer mode, click "Load unpac
 - At Lv3–5, inline elements are recreated as shallow clones: href and other attributes are kept, but listeners attached to the original element and children of the element (icons, images) are not. Everything is restored on OFF
 - Background tabs are translated once they are shown
 - Needs WebGPU; there is no CPU fallback
-- Chrome only for now: Firefox lacks `chrome.offscreen`. The engine itself runs in Firefox (its background page could host it): GPU work is as fast as in Chrome, but Firefox reports finished work on a ~100ms tick, so a request takes at least ~100ms (6 requests at once ~215 tok/s against ~880 in Chrome)
+- Firefox is slower: its GPU work is as fast as Chrome's, but it reports finished work on a ~100ms tick, so every request takes at least ~100ms (6 requests at once ~215 tok/s against ~880 in Chrome). The visible part of a Wikipedia article at Lv3 takes ~3s instead of ~0.5s, and loading the cached model takes ~15s instead of ~2.5s
 - Speed (RTX 5090, Chrome 157): a single request ~450 tok/s, 6 at once ~880 tok/s total; ready to translate ~2.4s after the offscreen document starts. Greedy output is token-for-token the same as native llama.cpp on the reference prompts
