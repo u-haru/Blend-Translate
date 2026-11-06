@@ -23,7 +23,6 @@ const btns = LEVELS.map(([name], i) => {
 function show() {
   on.checked = st.on;
   tgt.value = st.tgt;
-  $('app').classList.toggle('off', !st.on);
   btns.forEach((b, i) => b.classList.toggle('sel', i + 1 === st.level));
   const [, desc, ex] = LEVELS[st.level - 1];
   $('desc').textContent = desc; // the level's number is the highlighted button
