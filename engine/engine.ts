@@ -2,8 +2,9 @@
 //
 // Each step (one queue submit) runs the tokens chosen by scheduler.ts — the newest token of every
 // generating sequence plus prompt tokens — through all 16 layers, then the output layer only for
-// the rows that need logits, argmax on the GPU, and reads the chosen ids back through a canvas
-// (kernels/readback.ts; ~0.7ms instead of ~3ms for mapAsync).
+// the rows that need logits, argmax on the GPU, and reads the chosen ids back with mapAsync. While
+// every sequence is just generating, further steps are chained and submitted without waiting for
+// results (see run()), so the readback latency (~3ms Chrome, ~100ms Firefox) stays off the GPU.
 import { AddRmsNorm } from './kernels/add_rms_norm';
 import { Argmax } from './kernels/argmax';
 import { Attention, KvWrite } from './kernels/attention';
@@ -29,17 +30,9 @@ export type EngineOptions = {
   // Submits kept in flight while every sequence is generating, so the GPU never waits for a
   // readback (default 2; deeper only adds steps computed past a sequence's end).
   depth?: number;
-  // 'map' (default): mapAsync; 'canvas': the canvas readback trick (kernels/readback.ts).
-  readback?: 'map' | 'canvas';
   device?: GPUDevice;
   onProgress?: (frac: number) => void; // weight upload
 };
-
-// A macrotask yield without setTimeout's clamping (~0.05ms instead of 1-4ms).
-const channel = new MessageChannel();
-const waiting: (() => void)[] = [];
-channel.port1.onmessage = () => waiting.shift()?.();
-const yieldTask = () => new Promise<void>((r) => (waiting.push(r), channel.port2.postMessage(0)));
 
 type Pending = Seq & { resolve: (ids: number[]) => void; reject: (e: unknown) => void };
 
@@ -94,7 +87,7 @@ export class Engine {
     private device: GPUDevice,
     private model: Model,
     private readbacks: Readback[], // one per submit in flight
-    o: Required<Omit<EngineOptions, 'device' | 'onProgress' | 'readback'>> & { readbackMs: number },
+    o: Required<Omit<EngineOptions, 'device' | 'onProgress'>> & { readbackMs: number },
   ) {
     this.slots = o.slots;
     this.ctx = o.ctx;
@@ -147,33 +140,24 @@ export class Engine {
     const slots = opts.slots ?? 8;
     // capacity: the ids of the longest chain for every slot
     const cap = Math.max(64, 32 * slots);
-    const first = await Readback.create(device, cap, opts.readback !== 'canvas');
-    const readbackMs = await Engine.measureReadback(device, first);
-    const slow = readbackMs > 20;
-    const chain = opts.chain ?? (slow ? 8 : 4);
-    // the canvas readback holds one frame, so it cannot have submits in flight
-    const depth = first.sync ? 1 : (opts.depth ?? 2);
-    const readbacks = [first];
-    while (readbacks.length < depth) readbacks.push(await Readback.create(device, cap, true));
+    const depth = opts.depth ?? 2;
+    const readbacks = Array.from({ length: depth }, () => new Readback(device, cap));
+    const readbackMs = await Engine.measureReadback(device, readbacks[0]);
+    const chain = opts.chain ?? (readbackMs > 20 ? 8 : 4);
     const dp4a = opts.dp4a ?? navigator.gpu.wgslLanguageFeatures.has('packed_4x8_integer_dot_product');
     return new Engine(device, model, readbacks, { slots, ctx: opts.ctx ?? 4096, maxBatch: opts.maxBatch ?? 64, dp4a, chain, depth, readbackMs });
   }
 
-  // Median time from submit to values for a trivial readback (Chrome ~3ms with mapAsync, ~0.7ms
-  // with the canvas; Firefox ~100ms).
+  // Median time from submit to values for a trivial readback (Chrome ~3ms, Firefox ~100ms).
   private static async measureReadback(device: GPUDevice, rb: Readback): Promise<number> {
-    const src = device.createBuffer({ size: 256, usage: GPUBufferUsage.STORAGE });
+    const src = device.createBuffer({ size: 256, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
     const times: number[] = [];
     for (let i = 0; i < 5; i++) {
       const enc = device.createCommandEncoder();
-      const pass = enc.beginComputePass();
-      rb.encode(pass, src, 0, 1);
-      pass.end();
-      rb.resolve(enc);
+      rb.copy(enc, src, 0, 1);
       const t = performance.now();
       device.queue.submit([enc.finish()]);
-      if (rb.sync) rb.read();
-      else await rb.readAsync();
+      await rb.read();
       times.push(performance.now() - t);
     }
     src.destroy();
@@ -191,10 +175,6 @@ export class Engine {
         maxBufferSize: Math.min(adapter.limits.maxBufferSize, 1 << 30),
       },
     });
-  }
-
-  get readbackMode() {
-    return this.readbacks[0].mode;
   }
 
   // Greedy completion of a prompt (text with PFML special tokens; BOS is added).
@@ -338,15 +318,12 @@ export class Engine {
     }
     const rb = this.readbacks[rbIndex];
     const count = chain * m;
-    if (count) rb.encode(pass, this.bids, 0, count);
     pass.end();
-    rb.resolve(enc);
+    rb.copy(enc, this.bids, 0, count);
     d.queue.submit([enc.finish()]);
     const t1 = performance.now();
-    // Let pending messages run while the GPU works (the canvas read is synchronous; without a real
-    // yield new requests could not join until every sequence finished).
-    await yieldTask();
-    const out = count ? Array.from(rb.sync ? rb.read() : await rb.readAsync()) : [];
+    // waits on mapAsync, so pending messages (new requests) get handled meanwhile
+    const out = Array.from(await rb.read());
     const t2 = performance.now();
     this.stats.steps += chain;
     this.stats.tokens += n + (chain - 1) * m;

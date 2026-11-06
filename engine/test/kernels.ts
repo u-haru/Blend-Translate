@@ -423,13 +423,13 @@ async function testKernels(device: GPUDevice, ts: boolean, log: (r: Row) => void
 
 // Readback: values produced by an argmax at the end of heavy GPU work must come back right (i.e.
 // the read waits for everything submitted before it). Also times the read itself.
-async function testReadback(device: GPUDevice, forceMap: boolean) {
-  const rb = await Readback.create(device, 64, forceMap);
+async function testReadback(device: GPUDevice) {
+  const rb = new Readback(device, 64);
   const am = new Argmax(device);
   const sw = new SwiGlu(device, 512);
   const N = 107520, ROWS = 8;
   const xb = device.createBuffer({ size: ROWS * N * 4, usage: S });
-  const ids = device.createBuffer({ size: 256, usage: S });
+  const ids = device.createBuffer({ size: 256, usage: S | GPUBufferUsage.COPY_SRC });
   const ub = device.createBuffer({ size: 512 * 12288 * 4, usage: S });
   const gb = device.createBuffer({ size: 512 * 6144 * 4, usage: S });
   const x = new Float32Array(ROWS * N);
@@ -446,12 +446,11 @@ async function testReadback(device: GPUDevice, forceMap: boolean) {
       const p = e.beginComputePass();
       if (heavy) for (let i = 0; i < 100; i++) sw.encode(p, { u: { buffer: ub }, g: { buffer: gb }, n: 512, ff: 6144 });
       am.encode(p, { x: { buffer: xb }, rows: ROWS, n: N, out: { buffer: ids, offset: 4 } });
-      rb.encode(p, ids, 4, ROWS);
       p.end();
-      rb.resolve(e);
+      rb.copy(e, ids, 4, ROWS);
       const t0 = performance.now();
       device.queue.submit([e.finish()]);
-      const got = rb.sync ? rb.read() : await rb.readAsync();
+      const got = await rb.read();
       (heavy ? heavyMs : lightMs).push(performance.now() - t0);
       iters++;
       if (got.some((g, i) => g !== expect[i])) bad++;
@@ -463,13 +462,10 @@ async function testReadback(device: GPUDevice, forceMap: boolean) {
     const v = Uint32Array.from({ length: 8 }, () => Math.floor(rand() * 2 ** 24));
     device.queue.writeBuffer(ids, 0, v);
     const e = device.createCommandEncoder();
-    const p = e.beginComputePass();
-    rb.encode(p, ids, 0, 8);
-    p.end();
-    rb.resolve(e);
+    rb.copy(e, ids, 0, 8);
     const t0 = performance.now();
     device.queue.submit([e.finish()]);
-    const got = rb.sync ? rb.read() : await rb.readAsync();
+    const got = await rb.read();
     pure.push(performance.now() - t0);
     iters++;
     if (got.some((g, i) => g !== v[i])) bad++;
@@ -477,7 +473,7 @@ async function testReadback(device: GPUDevice, forceMap: boolean) {
   for (const b of [xb, ids, ub, gb]) b.destroy();
   rb.destroy();
   const med = (a: number[]) => +[...a].sort((p, q) => p - q)[a.length >> 1].toFixed(2);
-  return { mode: rb.mode, iters, bad, ok: bad === 0, heavyMs: med(heavyMs), argmaxMs: med(lightMs), pureMs: med(pure) };
+  return { iters, bad, ok: bad === 0, heavyMs: med(heavyMs), argmaxMs: med(lightMs), pureMs: med(pure) };
 }
 
 // ---- entry points ---------------------------------------------------------------------------------
@@ -486,9 +482,8 @@ async function workerMain() {
   const { device, adapter } = await getDevice();
   let gpuError = '';
   device.addEventListener('uncapturederror', (e) => (gpuError ||= (e as GPUUncapturedErrorEvent).error.message));
-  const canvas = await testReadback(device, false);
-  const map = await testReadback(device, true);
-  postMessage({ adapter, canvas, map, gpuError });
+  const map = await testReadback(device);
+  postMessage({ adapter, map, gpuError });
 }
 
 async function pageMain() {
@@ -510,10 +505,8 @@ async function pageMain() {
   const timings = await testKernels(device, ts, log);
 
   $('status').textContent = 'readback…';
-  const rbCanvas = await testReadback(device, false);
-  const rbMap = await testReadback(device, true);
-  log({ kernel: 'readback', case: `page ${rbCanvas.mode}`, err: rbCanvas.bad, ok: rbCanvas.ok && rbCanvas.mode === 'canvas' });
-  log({ kernel: 'readback', case: 'page map', err: rbMap.bad, ok: rbMap.ok });
+  const rbMap = await testReadback(device);
+  log({ kernel: 'readback', case: 'page', err: rbMap.bad, ok: rbMap.ok });
 
   let worker: unknown = null;
   if (q.get('worker') !== '0') {
@@ -524,14 +517,13 @@ async function pageMain() {
       w.onerror = (e) => res({ error: e.message });
     });
     w.terminate();
-    const wr = worker as { canvas?: { mode: string; ok: boolean; bad: number }; map?: { ok: boolean; bad: number }; error?: string; gpuError?: string };
-    log({ kernel: 'readback', case: `worker ${wr.canvas?.mode}`, err: wr.canvas?.bad ?? NaN, ok: !!wr.canvas?.ok && wr.canvas.mode === 'canvas' && !wr.gpuError });
-    log({ kernel: 'readback', case: 'worker map', err: wr.map?.bad ?? NaN, ok: !!wr.map?.ok && !wr.gpuError });
+    const wr = worker as { map?: { ok: boolean; bad: number }; error?: string; gpuError?: string };
+    log({ kernel: 'readback', case: 'worker', err: wr.map?.bad ?? NaN, ok: !!wr.map?.ok && !wr.gpuError });
   }
   const ok = rows.every((r) => r.ok) && !gpuError;
   $('status').textContent = gpuError ? `GPU error: ${gpuError}` : ok ? 'all OK' : 'FAILED';
-  $('timings').textContent = JSON.stringify({ timingsUs: timings, readback: { canvas: rbCanvas, map: rbMap, worker } }, null, 1);
-  (globalThis as any).__result = { ok, device: devInfo, gpuError, rows, timingsUs: timings, readback: { canvas: rbCanvas, map: rbMap, worker } };
+  $('timings').textContent = JSON.stringify({ timingsUs: timings, readback: { map: rbMap, worker } }, null, 1);
+  (globalThis as any).__result = { ok, device: devInfo, gpuError, rows, timingsUs: timings, readback: { map: rbMap, worker } };
 }
 
 if (IS_WORKER)

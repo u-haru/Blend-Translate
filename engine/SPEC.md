@@ -1,6 +1,6 @@
 # Engine spec
 
-A WebGPU engine for PLaMo 3 Translate 0.8B (Q4_K_M GGUF) that replaces wllama in the extension
+A WebGPU engine for PLaMo 3 Translate 0.8B (Q4_K_M GGUF) that runs the extension (it replaced wllama)
 and also runs on phones. This file is the contract between the pieces; numbers come from the
 GGUF header and llama.cpp at commit 5aeac37 (`src/models/plamo3.cpp`, `llama-model.cpp`,
 `llama-context.cpp`, `ggml-cpu/ops.cpp`), which is what the extension runs today.
@@ -125,7 +125,7 @@ Resulting numbers:
 - `i0/2` in ggml is integer division of the even index i0, i.e. the pair index i.
 - ggml builds θ in f32 iteratively (`theta *= theta_scale`, theta_scale = powf(base, -2/128));
   computing `pos * base^(-2i/128)` directly in f32 or f64 differs only by rounding.
-The CPU reference (`engine/ref/`) is the arbiter: if it disagrees with wllama, fix this file.
+The CPU reference (`engine/ref/`) is the arbiter: if it disagrees with native llama.cpp, fix this file.
 
 ### Prompt format
 
@@ -180,7 +180,7 @@ export class Foo {
 - `/<name>.html` from `engine/test/`, `/<name>.js` = `engine/test/<name>.ts` bundled on every
   request (no restart needed after edits), `/wgsl/*` from `engine/wgsl/`
 - `/meta` (GGUF tensor table + metadata), `/tensor/<name>` (raw tensor bytes),
-  `/model.gguf` (whole file), `/wllama.wasm` (for running wllama in a test page as reference)
+  `/model.gguf` (whole file)
 
 A page reports by setting `window.__result` (JSON-serializable). Every kernel test checks
 against a CPU computation and should also pass with `?mobile=1` (default limits, no features).

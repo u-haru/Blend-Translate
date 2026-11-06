@@ -1,7 +1,7 @@
 // Test server for the engine (see engine/SPEC.md "Tests").
 //   DATA=<dir with model.gguf> PORT=8787 bun engine/test/serve.ts
 // /<name>.html from engine/test, /<name>.js = engine/test/<name>.ts bundled per request,
-// /wgsl/* from engine/wgsl, /meta, /tensor/<name>, /model.gguf, /wllama.wasm.
+// /wgsl/* from engine/wgsl, /meta, /vocab, /tensor/<name>, /model.gguf, /native/* (DATA dir).
 import { parseGguf } from '../gguf';
 
 const DATA = process.env.DATA ?? `${import.meta.dir}/.cache`;
@@ -44,8 +44,6 @@ Bun.serve({
     if (pathname === '/model.gguf') return new Response(model);
     // reference outputs cached by ref-dump runs (e.g. /native/ref/gen.jsonl)
     if (pathname.startsWith('/native/') && !pathname.includes('..')) return new Response(Bun.file(`${DATA}/${pathname.slice(8)}`));
-    if (pathname === '/wllama.wasm')
-      return new Response(Bun.file(`${dir}/../../node_modules/@wllama/wllama/esm/wasm/wllama.wasm`), { headers: { 'content-type': 'application/wasm' } });
     return new Response('not found', { status: 404 });
   },
 });

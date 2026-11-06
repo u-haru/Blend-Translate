@@ -4,9 +4,6 @@
   "workspaces": {
     "": {
       "name": "plamo-mix-translate",
-      "dependencies": {
-        "@wllama/wllama": "file:vendor/wllama-wllama-3.12.0.tgz",
-      },
       "devDependencies": {
         "@types/bun": "^1.4.4",
         "@types/chrome": "*",
@@ -68,8 +65,6 @@
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
 
     "@webgpu/types": ["@webgpu/types@0.1.74", "", {}, "sha512-lgiI4hbuLcI9unnm2cL/tvCaQU45dp0xcLWJh5uB/9MBGvIA4F8XIk7nSiBeg+K4xWGYwgZKn80LmERI5CxoTA=="],
-
-    "@wllama/wllama": ["@wllama/wllama@vendor/wllama-wllama-3.12.0.tgz", {}, "sha512-V9AW+/iA50hlwFyiA+4GIJsWHdUWfvEZOBMoRVeLfd5HKaHEBo6CbKYc4inz8WZ10d+NclRRrqOkmifGz4XBPw=="],
 
     "ansi-regex": ["ansi-regex@6.5.0", "", {}, "sha512-zhvbbbdt1kbw7EJ9OQoxmQcuaNR9P5kTj7e/YdmOSU10aHWbycofJxA6jKfoEy3vlLdctOF9ZHaxLtmSm998wQ=="],
 
