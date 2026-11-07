@@ -145,5 +145,41 @@
   },
   "errNetwork": {
     "message": "モデルをダウンロードできません（$1）。ネットワークを確認してください。自動で再試行します"
+  },
+  "openTranslator": {
+    "message": "翻訳ウィンドウを開く"
+  },
+  "translatorTitle": {
+    "message": "Blend Translate — 翻訳ウィンドウ"
+  },
+  "srcPlaceholder": {
+    "message": "翻訳するテキストを入力または貼り付け"
+  },
+  "outPlaceholder": {
+    "message": "翻訳"
+  },
+  "clear": {
+    "message": "クリア"
+  },
+  "copy": {
+    "message": "コピー"
+  },
+  "copied": {
+    "message": "コピーしました"
+  },
+  "ctrlEnter": {
+    "message": "Ctrl+Enter ですぐ翻訳"
+  },
+  "trTranslating": {
+    "message": "翻訳中…"
+  },
+  "trFailed": {
+    "message": "一部を翻訳できませんでした"
+  },
+  "detected": {
+    "message": "検出: $1"
+  },
+  "srcAuto": {
+    "message": "自動検出"
   }
 }

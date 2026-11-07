@@ -73,9 +73,10 @@ async function run(e: Engine, job: Job) {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
-  const tab = sender.tab?.id;
-  // from an extension page (popup, background), not a content script; the popup may be open in a tab
+  // from an extension page (popup, translator window, background), not a content script
   const ext = !!sender.url?.startsWith(chrome.runtime.getURL(''));
+  // the translator window is a tab too; -1 stands for an extension page outside one
+  const tab = sender.tab?.id ?? (ext ? -1 : undefined);
   if (msg.type === 'status') {
     if (!started) return false; // not loading yet (Firefox background page before the first init)
     const busy = busyMs + (running ? performance.now() - busySince : 0);

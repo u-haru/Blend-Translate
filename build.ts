@@ -20,7 +20,7 @@ const build = async (entrypoints: string[], format: 'esm' | 'iife') => {
   if (!r.success) throw new AggregateError(r.logs, 'build failed');
 };
 // sw.js: Chrome's service worker; bg.js: Firefox's background page (hosts the engine itself)
-await build(['src/content.ts', 'src/sw.ts', 'src/bg.ts', 'src/popup.ts'], 'iife');
+await build(['src/content.ts', 'src/sw.ts', 'src/bg.ts', 'src/popup.ts', 'src/translate.ts'], 'iife');
 // Chrome's offscreen document hosts the engine, its WGSL shaders included as strings
 await build(['src/offscreen.ts'], 'esm');
 
@@ -40,8 +40,8 @@ const targets = {
 for (const [name, t] of Object.entries(targets)) {
   const dir = `${OUT}/${name}`;
   mkdirSync(dir, { recursive: true });
-  for (const f of ['content.js', 'popup.js', ...t.files]) cpSync(`${STAGE}/${f}`, `${dir}/${f}`);
-  for (const f of ['content.css', 'popup.html', ...t.pages]) cpSync(`src/${f}`, `${dir}/${f}`);
+  for (const f of ['content.js', 'popup.js', 'translate.js', ...t.files]) cpSync(`${STAGE}/${f}`, `${dir}/${f}`);
+  for (const f of ['content.css', 'popup.html', 'translate.html', ...t.pages]) cpSync(`src/${f}`, `${dir}/${f}`);
   writeFileSync(`${dir}/manifest.json`, JSON.stringify(t.manifest, null, 2) + '\n');
   cpSync('src/icons', `${dir}/icons`, { recursive: true });
   cpSync('src/_locales', `${dir}/_locales`, { recursive: true });

@@ -28,6 +28,7 @@ Lower levels show more of the page's language, and higher levels show more of th
 - **Original text on hover.** Hover over a highlighted phrase to see how it was written on the original page.
 - **Keeps the page working.** Links stay clickable after translation. Only body text is translated; menus, buttons, file names, and other interface text are left alone.
 - **Translates what you are looking at.** Paragraphs are translated as they scroll into view, including content added to the page later.
+- **Translator window.** Type or paste any text and it is translated as you type, like a translation website, at any of the five levels. Open it from the popup or with Alt+Shift+T; it closes when you click elsewhere and keeps your text for next time.
 - **Target languages:** Japanese, Easy Japanese (やさしい日本語), English, Simplified Chinese, Korean, French, German, and Spanish. The source language is detected from the page.
 
 ## Requirements

@@ -43,6 +43,13 @@ on.onchange = () => {
   save();
 };
 $('retry').onclick = () => chrome.runtime.sendMessage({ type: 'retry' }).catch(() => {});
+// The background opens it (and brings an open one to the front). If it didn't (a background from
+// before the extension was updated has no handler), the popup opens one itself.
+$('openTr').onclick = async () => {
+  const ok = await chrome.runtime.sendMessage({ type: 'openTranslator' }).catch(() => false);
+  if (ok !== true) await chrome.windows.create({ url: chrome.runtime.getURL('translate.html'), type: 'popup', width: 900, height: 560 });
+  window.close();
+};
 tgt.onchange = () => ((st.tgt = tgt.value), save());
 
 const set = (id: string, text: string, cls = '') => Object.assign($(id), { textContent: text, className: `v ${cls}` });

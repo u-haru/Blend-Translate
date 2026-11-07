@@ -27,6 +27,14 @@
       "128": "icons/icon-128.png"
     }
   },
+  "commands": {
+    "open-translator": {
+      "suggested_key": {
+        "default": "Alt+Shift+T"
+      },
+      "description": "__MSG_openTranslator__"
+    }
+  },
   "content_scripts": [
     {
       "matches": [

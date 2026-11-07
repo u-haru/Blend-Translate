@@ -145,5 +145,41 @@
   },
   "errNetwork": {
     "message": "Can't download the model ($1). Check the network; it will retry automatically"
+  },
+  "openTranslator": {
+    "message": "Open the translator window"
+  },
+  "translatorTitle": {
+    "message": "Blend Translate — Translator"
+  },
+  "srcPlaceholder": {
+    "message": "Type or paste text to translate"
+  },
+  "outPlaceholder": {
+    "message": "Translation"
+  },
+  "clear": {
+    "message": "Clear"
+  },
+  "copy": {
+    "message": "Copy"
+  },
+  "copied": {
+    "message": "Copied"
+  },
+  "ctrlEnter": {
+    "message": "Ctrl+Enter to translate now"
+  },
+  "trTranslating": {
+    "message": "Translating…"
+  },
+  "trFailed": {
+    "message": "Some text could not be translated"
+  },
+  "detected": {
+    "message": "Detected: $1"
+  },
+  "srcAuto": {
+    "message": "Detect language"
   }
 }
