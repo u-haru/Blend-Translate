@@ -181,5 +181,14 @@
   },
   "srcAuto": {
     "message": "Detect language"
+  },
+  "webIdle": {
+    "message": "The model is not downloaded yet (573 MB, first time only). Translation runs on this device."
+  },
+  "webDownload": {
+    "message": "Download the model"
+  },
+  "webAbout": {
+    "message": "Runs entirely in your browser with WebGPU; nothing you type is sent anywhere. Also available as a browser extension."
   }
 }

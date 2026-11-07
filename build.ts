@@ -2,6 +2,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 // Builds dist/chrome and dist/firefox: the same code, each with only the manifest keys and files
 // its browser uses (Firefox warns about Chrome's "offscreen" permission, Chrome about Firefox's keys).
+// Also dist/pages: the translator as a web page (GitHub Pages).
 // OUTDIR / PLAMO_TEST_LEVEL: test builds that start with translation on (see content.ts)
 const OUT = process.env.OUTDIR ?? 'dist';
 // dist/ is what gets published: never with a test setting baked in
@@ -21,8 +22,8 @@ const build = async (entrypoints: string[], format: 'esm' | 'iife') => {
 };
 // sw.js: Chrome's service worker; bg.js: Firefox's background page (hosts the engine itself)
 await build(['src/content.ts', 'src/sw.ts', 'src/bg.ts', 'src/popup.ts', 'src/translate.ts'], 'iife');
-// Chrome's offscreen document hosts the engine, its WGSL shaders included as strings
-await build(['src/offscreen.ts'], 'esm');
+// Chrome's offscreen document and the web page host the engine, its WGSL shaders included as strings
+await build(['src/offscreen.ts', 'src/web.ts'], 'esm');
 
 const manifest = JSON.parse(readFileSync('src/manifest.json', 'utf8'));
 const targets = {
@@ -49,6 +50,17 @@ for (const [name, t] of Object.entries(targets)) {
   cpSync('licenses', `${dir}/licenses`, { recursive: true });
   cpSync('THIRD_PARTY_NOTICES.md', `${dir}/THIRD_PARTY_NOTICES.md`);
 }
+
+// The web page (GitHub Pages): the translator with the engine in the page, no extension.
+const PAGES = `${OUT}/pages`;
+mkdirSync(PAGES, { recursive: true });
+cpSync(`${STAGE}/web.js`, `${PAGES}/web.js`);
+const html = readFileSync('src/translate.html', 'utf8');
+if (!html.includes('<script src="translate.js"></script>')) throw new Error('translate.html: script tag not found');
+writeFileSync(`${PAGES}/index.html`, html.replace('<script src="translate.js"></script>', '<script type="module" src="web.js"></script>'));
+cpSync('src/icons', `${PAGES}/icons`, { recursive: true });
+cpSync('licenses', `${PAGES}/licenses`, { recursive: true });
+cpSync('THIRD_PARTY_NOTICES.md', `${PAGES}/THIRD_PARTY_NOTICES.md`);
 rmSync(STAGE, { recursive: true });
 
-console.log(`built -> ${OUT}/chrome, ${OUT}/firefox`);
+console.log(`built -> ${OUT}/chrome, ${OUT}/firefox, ${OUT}/pages`);

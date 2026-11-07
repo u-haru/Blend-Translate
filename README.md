@@ -31,6 +31,10 @@ Lower levels show more of the page's language, and higher levels show more of th
 - **Translator window.** Type or paste any text and it is translated as you type, like a translation website, at any of the five levels. Open it from the popup or with Alt+Shift+T; it closes when you click elsewhere and keeps your text for next time.
 - **Target languages:** Japanese, Easy Japanese (やさしい日本語), English, Simplified Chinese, Korean, French, German, and Spanish. The source language is detected from the page.
 
+## Web version
+
+The translator also runs as a web page, with no extension: [u-haru.github.io/Blend-Translate](https://u-haru.github.io/Blend-Translate/). It works the same way (the model runs in your browser, and nothing you type is sent anywhere); the model is downloaded (573 MB) only after you press the download button, and then stays in the browser's storage for that site.
+
 ## Requirements
 
 - Chrome, or Firefox 142 or later.
@@ -68,7 +72,7 @@ Requires [Bun](https://bun.sh/).
 
 ```sh
 bun install
-bun run build    # outputs dist/chrome and dist/firefox
+bun run build    # outputs dist/chrome, dist/firefox and dist/pages (the web version)
 ```
 
 The Chrome and Firefox builds contain the same code. Each build contains only the manifest keys and files that its browser uses. Load the output folders as described in [Installation](#installation).

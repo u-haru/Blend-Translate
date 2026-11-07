@@ -1,8 +1,7 @@
-// Model host: downloads/caches the GGUF once, runs PLaMo 3 Translate with the project's own
-// WebGPU engine (engine/: WGSL kernels, no llama.cpp) and answers the content scripts' and the
-// popup's messages (tr / status / reset). It lives in the offscreen document in Chrome and in the
-// background page in Firefox; importing this module installs the message listener, startHost()
-// begins loading the model.
+// Model host: downloads/caches the GGUF once and runs PLaMo 3 Translate with the project's own
+// WebGPU engine (engine/: WGSL kernels, no llama.cpp). In the extension it lives in the offscreen
+// document in Chrome and in the background page in Firefox, behind host-messages.ts; the web
+// page (web.ts) runs it in the page itself. startHost() begins loading the model.
 import { Engine } from '../engine/engine';
 import { prompt, validLang, type Req } from './prompt';
 import { Sha256 } from './sha256';
@@ -71,34 +70,29 @@ async function run(e: Engine, job: Job) {
   job.done(out);
 }
 
-chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (sender.id !== chrome.runtime.id) return;
-  // from an extension page (popup, translator window, background), not a content script
-  const ext = !!sender.url?.startsWith(chrome.runtime.getURL(''));
-  // the translator window is a tab too; -1 stands for an extension page outside one
-  const tab = sender.tab?.id ?? (ext ? -1 : undefined);
-  if (msg.type === 'status') {
-    if (!started) return false; // not loading yet (Firefox background page before the first init)
-    const busy = busyMs + (running ? performance.now() - busySince : 0);
-    return reply({ ...status, queued: queue.length, running, tps: busy ? (tokens / busy) * 1000 : 0 }), false;
-  }
-  if (msg.type === 'reset') return dropTab(tab), false; // the calling tab's settings changed
-  if (msg.type === 'drop') return ext && dropTab(msg.tab), false; // tab closed (from the background)
-  if (msg.type === 'retry') return ext && startHost(true), false; // the popup's retry button
-  if (msg.type !== 'tr') return;
-  const { text, ctx, tgt } = msg;
-  if (tab === undefined || typeof text !== 'string' || (ctx != null && typeof ctx !== 'string') || !validLang(tgt) ||
+// A translation, or null if the request is malformed, over a limit, dropped or failed. `tab` groups
+// requests so a tab's waiting work can be dropped (dropTab).
+export function translate(text: unknown, tgt: unknown, ctx: unknown, tab: number): Promise<string | null> {
+  if (typeof text !== 'string' || (ctx != null && typeof ctx !== 'string') || !validLang(tgt) ||
       text.length + (ctx?.length ?? 0) > MAX_TEXT)
-    return reply(null), false;
+    return Promise.resolve(null);
   startHost();
   // over a limit: drop the oldest waiting jobs (this tab's first); the newest are what's on screen
   const mine = queue.filter((j) => j.tab === tab);
   if (mine.length >= MAX_PER_TAB) drop(mine[0]);
   else if (queue.length >= MAX_QUEUED) drop(queue[0]);
-  queue.push({ text, ctx, tgt, tab, done: reply });
-  pump();
-  return true;
-});
+  return new Promise((done) => {
+    queue.push({ text, ctx: ctx ?? undefined, tgt, tab, done });
+    pump();
+  });
+}
+
+// null until loading has started (the popup shows nothing before)
+export function hostStatus(): Status | null {
+  if (!started) return null;
+  const busy = busyMs + (running ? performance.now() - busySince : 0);
+  return { ...status, queued: queue.length, running, tps: busy ? (tokens / busy) * 1000 : 0 };
+}
 
 function drop(job: Job) {
   queue = queue.filter((j) => j !== job);
@@ -115,6 +109,13 @@ async function warmUp(e: Engine) {
   for (const n of [SLOTS, 3, 1]) {
     await Promise.all(Array.from({ length: n }, (_, i) => e.complete(prompt({ text: `warm up ${i}`, tgt: 'ja' }), 3)));
   }
+}
+
+// Whether the model is already downloaded (the web page asks before it downloads 573 MB).
+export async function isCached() {
+  const dir = await navigator.storage.getDirectory();
+  const f = await dir.getFileHandle(CACHE).then((h) => h.getFile(), () => null);
+  return f?.size === MODEL.size;
 }
 
 class VerifyError extends Error {}

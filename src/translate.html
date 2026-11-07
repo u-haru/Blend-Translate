@@ -43,6 +43,8 @@
   .foot .sp { flex: 1; }
   #model.ok { color: var(--ok); } #model.err { color: var(--err); }
   #retry { font-size: 12px; padding: 2px 8px; }
+  #site { padding: 6px 14px; border-top: 1px solid var(--line); color: var(--mute); font-size: 12px; }
+  #site a { color: var(--mute); }
 </style>
 <header>
   <div class="langs">
@@ -82,4 +84,10 @@
     <div class="foot"><span id="model"></span><button id="retry" hidden data-i18n="retry"></button></div>
   </div>
 </main>
+<!-- the web page only (web.ts shows it): attribution, licenses, the project -->
+<footer id="site" hidden>
+  <span data-i18n="webAbout"></span> ・ Built with PLaMo ・ <a id="lic" target="_blank" data-i18n="licensePlamo"></a> ・
+  <a href="THIRD_PARTY_NOTICES.md" target="_blank" data-i18n="licenseOss"></a> ・
+  <a href="https://github.com/u-haru/Blend-Translate" target="_blank">GitHub</a>
+</footer>
 <script src="translate.js"></script>

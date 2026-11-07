@@ -31,6 +31,10 @@ ChromeとFirefoxで動作します。
 - **翻訳ウィンドウ。** 翻訳サイトのように、入力・貼り付けたテキストを入力しながら 5 段階のレベルで翻訳します。ポップアップのボタンか Alt+Shift+T で開きます。ほかの場所をクリックすると閉じ、テキストは次に開いたときに残っています。
 - **対象言語：** 日本語、やさしい日本語、英語、簡体字中国語、韓国語、フランス語、ドイツ語、スペイン語。ソース言語はページから検出されます。
 
+## Web 版
+
+翻訳ウィンドウは、拡張機能なしの Web ページとしても使えます: [u-haru.github.io/Blend-Translate](https://u-haru.github.io/Blend-Translate/)。仕組みは同じで、モデルはブラウザ内で動き、入力した文章はどこにも送信されません。モデル（573MB）はダウンロードボタンを押したときにだけダウンロードされ、その後はそのサイト用のブラウザのストレージに保存されます。
+
 ## 要件
 
 - Chrome、またはFirefox 142以降。
@@ -68,7 +72,7 @@ ChromeとFirefoxで動作します。
 
 ```sh
 bun install
-bun run build    # outputs dist/chrome and dist/firefox
+bun run build    # outputs dist/chrome, dist/firefox and dist/pages (the web version)
 ```
 
 Chrome と Firefox のビルドには同一のコードが含まれています。各ビルドには、ブラウザが使用するマニフェストキーとファイルのみが含まれています。[インストール](#インストール)の手順に従って、出力フォルダを読み込みます。
