@@ -43,8 +43,9 @@ type Src = { buffer: GPUBuffer; offset: number; stride: number; swiglu?: boolean
 // Kernel choices measured on this device (MatVec.tune): the path, and [lanes, rows, subgroups 0/1]
 // per weight shape, path and kernel width where they beat the built-in rule.
 // sg: subgroup kernels give the same results here (a row's consecutive lanes share a subgroup).
-// gemm: from this many columns the tiled GEMM (matmul.ts) is faster (0: never).
-export type Tuning = { path: Path; pick: Record<string, [number, number, number]>; sg?: boolean; gemm?: number };
+// gemm: from this many columns the tiled GEMM (matmul.ts) is faster (0: never); gemm16: its
+// f16-math variant.
+export type Tuning = { path: Path; pick: Record<string, [number, number, number]>; sg?: boolean; gemm?: number; gemm16?: boolean };
 type Cfg = { lanes: number; rows: number; sg: boolean };
 
 // IEEE half bits of v (round to nearest even; tiny values flush to 0, which is fine for test data).

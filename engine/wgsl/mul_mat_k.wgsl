@@ -11,6 +11,15 @@
 //
 // Defines: Q4_K or Q6_K; F16: the input is f16 (two per u32; offsets and strides in halves),
 // else f32. Core WGSL only; 12 KiB of workgroup memory.
+// HALF (needs shader-f16): the tiles are kept in f16 (6 KiB) and multiplied in f16, 8 products
+// at a time before they are added to the f32 sums (GPUs with fast f16 math: Apple's).
+
+#ifdef HALF
+enable f16;
+alias S = f16;
+#else
+alias S = f32;
+#endif
 
 struct Params {
     offset_src1: u32, // in values
@@ -36,8 +45,8 @@ const TM: u32 = 64u;
 const TN: u32 = 32u;
 const KC: u32 = 32u;
 
-var<workgroup> ws: array<vec4<f32>, 512>; // [KC][TM / 4]
-var<workgroup> xs: array<vec4<f32>, 256>; // [KC][TN / 4]
+var<workgroup> ws: array<vec4<S>, 512>; // [KC][TM / 4]
+var<workgroup> xs: array<vec4<S>, 256>; // [KC][TN / 4]
 
 // 4 bytes of w, each shifted right by `shift` and masked, as floats.
 fn bytes4(w: u32, shift: u32, mask: u32) -> vec4<f32> {
@@ -159,17 +168,37 @@ fn main(@builtin(local_invocation_index) li: u32, @builtin(workgroup_id) wid: ve
         for (var i = 0u; i < 4u; i++) {
             for (var e = 0u; e < 4u; e++) {
                 let k = 16u * lh + 4u * i + e;
-                ws[k * (TM / 4u) + lr / 4u][lr % 4u] = wv[i][e];
+                ws[k * (TM / 4u) + lr / 4u][lr % 4u] = S(wv[i][e]);
             }
         }
         let xv = load_x(col0 + lc, kc * KC + 8u * lk);
         for (var i = 0u; i < 2u; i++) {
             for (var e = 0u; e < 4u; e++) {
                 let k = 8u * lk + 4u * i + e;
-                xs[k * (TN / 4u) + lc / 4u][lc % 4u] = xv[i][e];
+                xs[k * (TN / 4u) + lc / 4u][lc % 4u] = S(xv[i][e]);
             }
         }
         workgroupBarrier();
+#ifdef HALF
+        for (var k0 = 0u; k0 < KC; k0 += 8u) {
+            var p0 = vec4<f16>(0.0h);
+            var p1 = vec4<f16>(0.0h);
+            var p2 = vec4<f16>(0.0h);
+            var p3 = vec4<f16>(0.0h);
+            for (var k = k0; k < k0 + 8u; k++) {
+                let a = ws[k * (TM / 4u) + rg];
+                let b = xs[k * (TN / 4u) + cg];
+                p0 = fma(vec4<f16>(a.x), b, p0);
+                p1 = fma(vec4<f16>(a.y), b, p1);
+                p2 = fma(vec4<f16>(a.z), b, p2);
+                p3 = fma(vec4<f16>(a.w), b, p3);
+            }
+            acc0 += vec4<f32>(p0);
+            acc1 += vec4<f32>(p1);
+            acc2 += vec4<f32>(p2);
+            acc3 += vec4<f32>(p3);
+        }
+#else
         for (var k = 0u; k < KC; k++) {
             let a = ws[k * (TM / 4u) + rg];
             let b = xs[k * (TN / 4u) + cg];
@@ -178,6 +207,7 @@ fn main(@builtin(local_invocation_index) li: u32, @builtin(workgroup_id) wid: ve
             acc2 += a.z * b;
             acc3 += a.w * b;
         }
+#endif
         workgroupBarrier();
     }
     let r = row0 + 4u * rg;

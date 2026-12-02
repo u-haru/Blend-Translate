@@ -16,8 +16,9 @@ export class Gemm {
   private slot = 0;
   private pipes: Map<string, Pipe>;
 
-  // half: the input is f16 (the engine's f16 activations), else f32.
-  constructor(private device: GPUDevice, readonly half: boolean, uniformSlots = 512) {
+  // half: the input is f16 (the engine's f16 activations), else f32. math16: tiles in f16 and
+  // f16 products (needs shader-f16; Gemm.tune decides).
+  constructor(private device: GPUDevice, readonly half: boolean, uniformSlots = 512, readonly math16 = false) {
     let pipes = pipeCache.get(device);
     if (!pipes) pipeCache.set(device, (pipes = new Map()));
     this.pipes = pipes;
@@ -42,21 +43,24 @@ export class Gemm {
   }
 
   private get(type: QType) {
-    const key = `gemm/${type}/${this.half ? 'f16' : 'f32'}`;
+    const key = `gemm/${type}/${this.half ? 'f16' : 'f32'}${this.math16 ? '/half' : ''}`;
     let p = this.pipes.get(key);
     if (!p) {
       const defs: Record<string, true> = { [type]: true };
       if (this.half) defs.F16 = true;
+      if (this.math16) defs.HALF = true;
       const pipe = pipeline(this.device, preprocess(gemmSrc, defs), `mul_mat_k ${key}`);
       this.pipes.set(key, (p = { pipe, groups: new BindGroups(this.device, pipe.getBindGroupLayout(0)) }));
     }
     return p;
   }
 
-  // The fewest columns from which the GEMM runs the model's matrices clearly (10%) faster than the
-  // tuned matvec, timed at 16, 32 and 64 columns over all of them in forward order
-  // (as MatVec.tune does); 0 if it never does. Each count is timed twice so noise can't pick it.
-  static async tune(device: GPUDevice, weights: Weight[], path: Path, tuning: Tuning | null, sgMin: number, half: boolean): Promise<number> {
+  // Which GEMM to use and from how many columns: the f16-math variant (where the device has
+  // shader-f16) only if it gives the same results within rounding and is faster than the f32 one
+  // at 64 columns, twice; then the fewest columns from which it runs the model's matrices clearly
+  // (10%) faster than the tuned matvec, timed at 16, 32 and 64 columns over all of them in forward
+  // order (as MatVec.tune does), twice each so noise can't pick it. min 0: never.
+  static async tune(device: GPUDevice, weights: Weight[], path: Path, tuning: Tuning | null, sgMin: number, half: boolean): Promise<{ min: number; math16: boolean }> {
     const COLS = [16, 32, 64];
     const maxK = Math.max(...weights.map((w) => w.k));
     const maxN = Math.max(...weights.map((w) => w.n));
@@ -70,37 +74,40 @@ export class Gemm {
     const scratch = scratchBytes ? device.createBuffer({ size: scratchBytes, usage: GPUBufferUsage.STORAGE }) : null;
     const SLOTS = 4096;
     const mv = new MatVec(device, path, SLOTS, tuning, sgMin, half);
-    const gemm = new Gemm(device, half, SLOTS);
-    const encode = (useGemm: boolean, cols: number, rep: number, ws = weights) => {
-      mv.reset(), gemm.reset();
+    const gemms = [new Gemm(device, half, SLOTS, false)];
+    if (device.features.has('shader-f16')) gemms.push(new Gemm(device, half, SLOTS, true));
+    // g: a GEMM, or null for the matvec
+    const encode = (g: Gemm | null, cols: number, rep: number, ws = weights) => {
+      mv.reset();
+      for (const k of gemms) k.reset();
       const enc = device.createCommandEncoder();
       const pass = enc.beginComputePass();
       for (let r = 0; r < rep; r++)
         for (const w of ws) {
-          if (useGemm) gemm.matmul(pass, w, { buffer: x, offset: 0, stride: w.k }, cols, { buffer: out, offset: 0 });
+          if (g) g.matmul(pass, w, { buffer: x, offset: 0, stride: w.k }, cols, { buffer: out, offset: 0 });
           else mv.matmul(pass, w, { buffer: x, offset: 0, stride: w.k }, cols, { buffer: out, offset: 0 }, scratch);
         }
       pass.end();
       Uniforms.flushAll();
       return enc;
     };
-    const run = async (useGemm: boolean, cols: number, rep: number) => {
-      const enc = encode(useGemm, cols, rep);
+    const run = async (g: Gemm | null, cols: number, rep: number) => {
+      const enc = encode(g, cols, rep);
       const t = performance.now();
       device.queue.submit([enc.finish()]);
       await device.queue.onSubmittedWorkDone();
       return (performance.now() - t) / rep;
     };
-    const time = async (useGemm: boolean, cols: number) => {
-      const per = weights.reduce((a, w) => a + w.chunks.length * (useGemm ? 1 : 3), 0);
+    const time = async (g: Gemm | null, cols: number) => {
+      const per = weights.reduce((a, w) => a + w.chunks.length * (g ? 1 : 3), 0);
       const max = Math.max(1, Math.floor(SLOTS / per));
-      await run(useGemm, cols, 1); // warm-up
+      await run(g, cols, 1); // warm-up
       let rep = 1;
-      while (rep < max && (await run(useGemm, cols, rep)) * rep < 5) rep = Math.min(max, rep * 2);
-      return Math.min(await run(useGemm, cols, rep), await run(useGemm, cols, rep), await run(useGemm, cols, rep));
+      while (rep < max && (await run(g, cols, rep)) * rep < 5) rep = Math.min(max, rep * 2);
+      return Math.min(await run(g, cols, rep), await run(g, cols, rep), await run(g, cols, rep));
     };
-    const result = async (useGemm: boolean, w: Weight, cols: number) => {
-      const enc = encode(useGemm, cols, 1, [w]);
+    const result = async (g: Gemm | null, w: Weight, cols: number) => {
+      const enc = encode(g, cols, 1, [w]);
       const rb = device.createBuffer({ size: cols * w.n * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
       enc.copyBufferToBuffer(out, 0, rb, 0, rb.size);
       device.queue.submit([enc.finish()]);
@@ -109,26 +116,38 @@ export class Gemm {
       rb.destroy();
       return y;
     };
-    try {
-      // the same results as the matvec (both types) within rounding, or never
+    // the same results as the matvec (both types) within rounding
+    const sound = async (g: Gemm) => {
       for (const t of ['Q4_K', 'Q6_K'] as QType[]) {
         const w = weights.find((w) => w.type === t);
         if (!w) continue;
-        const [a, ref] = [await result(true, w, 40), await result(false, w, 40)];
+        const [a, ref] = [await result(g, w, 40), await result(null, w, 40)];
         let d = 0, s = 0;
         for (let i = 0; i < ref.length; i++) (d = Math.max(d, Math.abs(a[i] - ref[i]))), (s += ref[i] * ref[i]);
-        if (!(d / Math.sqrt(s / ref.length) < 0.05)) return 0;
+        if (!(d / Math.sqrt(s / ref.length) < 0.05)) return false;
+      }
+      return true;
+    };
+    try {
+      const ok: Gemm[] = [];
+      for (const g of gemms) if (await sound(g)) ok.push(g);
+      if (!ok.length) return { min: 0, math16: false };
+      let g = ok[0];
+      if (ok.length > 1) {
+        const faster = async () => (await time(ok[1], C)) < (await time(ok[0], C));
+        if ((await faster()) && (await faster())) g = ok[1];
       }
       let min = 0;
       for (const cols of [...COLS].reverse()) {
-        const wins = async () => (await time(true, cols)) < (await time(false, cols)) * 0.9;
+        const wins = async () => (await time(g, cols)) < (await time(null, cols)) * 0.9;
         if (!((await wins()) && (await wins()))) break;
         min = cols / 2 + 1; // from the first count above the next smaller one tried
       }
-      return min;
+      return { min, math16: min > 0 && g.math16 };
     } finally {
       x.destroy(), out.destroy(), scratch?.destroy();
-      mv.uniforms.buffer.destroy(), gemm.uniforms.buffer.destroy();
+      mv.uniforms.buffer.destroy();
+      for (const k of gemms) k.uniforms.buffer.destroy();
     }
   }
 }
