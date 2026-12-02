@@ -1,7 +1,7 @@
 // The extension's model host answers the content scripts', the popup's and the translator window's
-// messages (tr / status / reset / drop / retry). Imported where the host runs: the offscreen document
+// messages (tr / status / reset / cancel / drop / retry). Imported where the host runs: the offscreen document
 // in Chrome (offscreen.ts), the background page in Firefox (bg.ts).
-import { dropTab, hostStatus, startHost, translate } from './host';
+import { cancelJobs, dropTab, hostStatus, startHost, translate } from './host';
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
@@ -14,6 +14,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return s ? (reply(s), false) : false; // not loading yet (Firefox background page before the first init)
   }
   if (msg.type === 'reset') return dropTab(tab), false; // the calling tab's settings changed
+  if (msg.type === 'cancel') return tab !== undefined && cancelJobs(tab, msg.keys), false; // scrolled out of view
   if (msg.type === 'drop') return ext && dropTab(msg.tab), false; // tab closed (from the background)
   if (msg.type === 'retry') return ext && startHost(true), false; // the popup's retry button
   if (msg.type !== 'tr') return;

@@ -1,5 +1,5 @@
 // Content script: swaps visible paragraphs for a source/target mix chosen by level (see blend.ts).
-import { all, base, joiner, phrases, reEsc, scriptLang, sentences, type Rep } from './blend';
+import { all, base, joiner, phrases, reEsc, scriptLang, sentences, type Rep, type Tr } from './blend';
 import { errText, t } from './i18n';
 
 type State = { on: boolean; level: number; tgt: string };
@@ -37,7 +37,7 @@ function langOf(el: Element, text: string) {
   return l && /^[a-z]{2,3}$/.test(l) && !['ja', 'ko', 'zh'].includes(l) ? l : 'en'; // the page sets lang: a code, nothing else
 }
 
-function tr(text: string, to: string, ctx?: string) {
+function trMemo(text: string, to: string, ctx?: string) {
   const key = JSON.stringify([to, text, ctx]);
   if (!memo.has(key)) {
     const p = chrome.runtime.sendMessage({ type: 'tr', text, tgt: to, ctx });
@@ -166,7 +166,7 @@ function keepLink(el: Element, text: string, nodes: Node[]) {
 // New children for `el` at `level`, or null when nothing should change. Lv3-4 `put` the plain
 // translation first so the reader isn't waiting on the phrase pass.
 const EMBED = 'iframe,frame,object,embed,video,audio,canvas,script';
-async function mix(el: Element, text: string, level: number, put: (n: Node[]) => void): Promise<Node[] | null> {
+async function mix(el: Element, text: string, level: number, put: (n: Node[]) => void, tr: Tr): Promise<Node[] | null> {
   const src = langOf(el, text);
   if (base(src) === base(st.tgt)) return origNodes(el); // already in the target language
   const ss = sentences(text, src);
@@ -213,16 +213,35 @@ async function mix(el: Element, text: string, level: number, put: (n: Node[]) =>
   return [...box.childNodes];
 }
 
+// Paragraphs being translated, with the requests each made; a paragraph that scrolls out of view
+// takes back those still waiting in the host (cancel), so scrolling around a long page doesn't pile
+// up work that keeps what is on screen waiting. It is translated again when it comes back.
+type Job = { want: string; keys: Set<string>; cancelled: boolean };
+const jobs = new Map<Element, Job>();
+const finished = new WeakMap<Element, string>(); // paragraph -> settings it was translated with
+function cancel(el: Element) {
+  const job = jobs.get(el);
+  if (!job || job.cancelled) return;
+  job.cancelled = true;
+  // a request another paragraph on screen also waits for stays
+  const used = new Set([...jobs.values()].filter((j) => !j.cancelled).flatMap((j) => [...j.keys]));
+  const keys = [...job.keys].filter((k) => !used.has(k));
+  if (keys.length) chrome.runtime.sendMessage({ type: 'cancel', keys }).catch(() => {});
+}
+
 async function render(el: Element) {
   if (retired) return;
+  const want = `${st.tgt}/${st.level}`;
+  // already done, or under way, with these settings
+  if (st.on && (finished.get(el) === want || (jobs.get(el)?.want === want && !jobs.get(el)!.cancelled))) return;
   el.classList.remove('plm-busy');
+  finished.delete(el);
   if (!st.on) {
     const o = orig.get(el);
     if (o) el.replaceChildren(...o.nodes), orig.delete(el); // the original nodes, listeners intact
     return;
   }
   const text = orig.get(el)?.text ?? (el as HTMLElement).innerText.trim();
-  const want = `${st.tgt}/${st.level}`;
   el.setAttribute('data-plm', want);
   el.classList.add('plm-busy');
   const current = () => el.getAttribute('data-plm') === want && st.on; // settings unchanged meanwhile
@@ -231,13 +250,17 @@ async function render(el: Element) {
     if (!orig.has(el)) orig.set(el, { nodes: [...el.childNodes], text });
     el.replaceChildren(...nodes);
   };
+  const job: Job = { want, keys: new Set(), cancelled: false };
+  jobs.set(el, job);
+  const tr: Tr = (text, to, ctx) => (job.keys.add(JSON.stringify([to, text, ctx])), trMemo(text, to, ctx));
   const g = begin();
-  const nodes = await mix(el, text, st.level, put).catch(() => null);
-  end(g, nodes != null);
+  const nodes = await mix(el, text, st.level, put, tr).catch(() => null);
+  if (jobs.get(el) === job) jobs.delete(el);
+  end(g, nodes != null || job.cancelled, job.cancelled && !nodes);
   if (!current() || retired) return;
   el.classList.remove('plm-busy');
-  if (nodes) put(nodes);
-  else void retryLater(el);
+  if (nodes) put(nodes), finished.set(el, want);
+  else if (!job.cancelled) void retryLater(el);
 }
 
 // Paragraphs that failed because the model isn't available (download failed, ...) are tried again
@@ -266,10 +289,11 @@ function begin() {
   ticker ||= window.setInterval(tick, 300);
   return prog.gen;
 }
-function end(gen: number, ok: boolean) {
+// skipped: taken back (scrolled away), counted as neither done nor failed
+function end(gen: number, ok: boolean, skipped = false) {
   if (gen !== prog.gen) return; // from before a settings change
   prog.pending--;
-  ok ? prog.done++ : prog.failed++;
+  if (!skipped) ok ? prog.done++ : prog.failed++;
   if (!prog.pending) prog.ms = performance.now() - prog.t0;
 }
 function say(msg: string, frac: number, kind: string) {
@@ -320,7 +344,7 @@ chrome.runtime.onMessage.addListener((msg, _s, reply) => {
 });
 
 const io = new IntersectionObserver(
-  (es) => es.forEach((e) => (e.isIntersecting ? (visible.add(e.target), render(e.target)) : visible.delete(e.target))),
+  (es) => es.forEach((e) => (e.isIntersecting ? (visible.add(e.target), render(e.target)) : (visible.delete(e.target), cancel(e.target)))),
   { rootMargin: '300px' },
 );
 
@@ -402,7 +426,9 @@ async function apply(next: State) {
   Object.assign(prog, { gen: prog.gen + 1, pending: 0 });
   shown = false;
   pill?.box.classList.add('hide');
-  chrome.runtime.sendMessage({ type: 'reset' }).catch(() => {});
+  chrome.runtime.sendMessage({ type: 'reset' }).catch(() => {}); // the host drops this tab's waiting work
+  for (const j of jobs.values()) j.cancelled = true;
+  jobs.clear();
   if (!st.on) return new Set([...orig.keys(), ...visible]).forEach(render);
   await chrome.runtime.sendMessage({ type: 'init' });
   start();
