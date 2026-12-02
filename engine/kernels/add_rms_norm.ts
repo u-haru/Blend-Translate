@@ -7,11 +7,12 @@
 import src from '../wgsl/add_rms_norm.wgsl' with { type: 'text' };
 import { Kernel, rowShape, type Slice } from './rms_norm';
 
-export type Vec = { buffer: GPUBuffer; offset?: number; stride: number }; // token t at offset + t * stride
+// token t at offset + t * stride; half: f16 values (offset, stride in halves), only for next.out
+export type Vec = { buffer: GPUBuffer; offset?: number; stride: number; half?: boolean };
 
 export class AddRmsNorm {
   private k: Kernel;
-  constructor(device: GPUDevice, slots = 256) {
+  constructor(device: GPUDevice, slots = 256, private subgroups = false) { // see RmsNorm
     this.k = new Kernel(device, src, 'add_rms_norm', slots);
   }
 
@@ -33,7 +34,7 @@ export class AddRmsNorm {
     },
   ) {
     if (a.n === 0) return;
-    const sl = (v: Vec): Slice => ({ buffer: v.buffer, offset: v.offset ?? 0, size: (a.n - 1) * v.stride + a.dim });
+    const sl = (v: Vec): Slice => ({ buffer: v.buffer, offset: v.offset ?? 0, size: (a.n - 1) * v.stride + a.dim, half: v.half });
     const arrays: Record<string, Slice> = {
       BUF_X: sl(a.x),
       BUF_Y: sl(a.y),
@@ -50,6 +51,8 @@ export class AddRmsNorm {
     );
     const { rowsPerWg, defs } = rowShape(a.dim);
     if (a.next) defs.NEXT = true;
+    if (a.next?.out.half) defs.OUT_F16 = true;
+    if (this.subgroups) defs.SUBGROUPS = true;
     this.k.run(pass, b, s, Math.ceil(a.n / rowsPerWg), defs);
   }
 }

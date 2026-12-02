@@ -10,7 +10,7 @@
 import attnSrc from '../wgsl/attention.wgsl' with { type: 'text' };
 import combineSrc from '../wgsl/attention_combine.wgsl' with { type: 'text' };
 import kvSrc from '../wgsl/kv_write.wgsl' with { type: 'text' };
-import { BindGroups, grid, pipeline, Uniforms } from './common';
+import { BindGroups, grid, pipeline, preprocess, Uniforms } from './common';
 
 export const HEADS = 16;
 export const HEAD_DIM = 128;
@@ -69,9 +69,9 @@ export interface AttentionArgs extends CacheLayout {
   qOff?: number; // default 0 (multiple of 4)
   meta: GPUBuffer;
   metaOffset?: number; // u32 units
-  out: GPUBuffer; // f32, token t head h dim d at t * outStride + outOff + h * 128 + d; not the qkv buffer
-  outStride?: number; // default 2048
-  outOff?: number; // default 0
+  out: GPUBuffer; // f32 (f16 with options.outF16), token t head h dim d at t * outStride + outOff + h * 128 + d; not the qkv buffer
+  outStride?: number; // default 2048 (in halves with outF16)
+  outOff?: number; // default 0 (likewise; even)
   // Largest number of visible keys of any token (min(pos + 1, window || pos + 1)); picks the split
   // count. Default: window || rows. Or give `splits` directly.
   maxKeys?: number;
@@ -84,6 +84,9 @@ export interface AttentionOptions {
   minKeysPerSplit?: number; // default 64 (one tile per workgroup: a tile is latency bound)
   targetWorkgroups?: number; // default 1024
   maxSplits?: number; // default 64
+  half?: boolean; // q.k in f16 (needs shader-f16)
+  subgroups?: boolean; // tile max by subgroup shuffles (needs subgroups of >= 16)
+  outF16?: boolean; // write `out` as f16
 }
 
 export class Attention {
@@ -98,10 +101,14 @@ export class Attention {
   private opts: Required<AttentionOptions>;
 
   constructor(private device: GPUDevice, options: AttentionOptions = {}) {
-    this.opts = { uniformSlots: 64, partialCapacity: 1024, minKeysPerSplit: 64, targetWorkgroups: 1024, maxSplits: 64, ...options };
+    this.opts = { uniformSlots: 64, partialCapacity: 1024, minKeysPerSplit: 64, targetWorkgroups: 1024, maxSplits: 64, half: false, subgroups: false, outF16: false, ...options };
     this.opts.maxSplits = Math.min(this.opts.maxSplits, 256); // combine kernel limit
-    this.main = pipeline(device, attnSrc, 'attention');
-    this.combine = pipeline(device, combineSrc, 'attention_combine');
+    const defs: Record<string, true> = {};
+    if (this.opts.half) defs.HALF = true;
+    if (this.opts.subgroups) defs.SUBGROUPS = true;
+    if (this.opts.outF16) defs.OUT_F16 = true;
+    this.main = pipeline(device, preprocess(attnSrc, defs), 'attention');
+    this.combine = pipeline(device, preprocess(combineSrc, defs), 'attention_combine');
     this.mainGroups = new BindGroups(device, this.main.getBindGroupLayout(0));
     this.combineGroups = new BindGroups(device, this.combine.getBindGroupLayout(0));
     this.uniforms = new Uniforms(device, this.opts.uniformSlots, 'attention params');

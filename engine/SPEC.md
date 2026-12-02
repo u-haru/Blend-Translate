@@ -140,6 +140,13 @@ EOS/EOT/EOM or max_tokens.
   (`maxStorageBufferBindingSize` 128 MiB, 16 KiB workgroup memory, 256 invocations,
   `maxStorageBuffersPerShaderStage` 8). The WGSL language feature
   `packed_4x8_integer_dot_product` is allowed (available in Chrome everywhere, incl. SwiftShader).
+  `shader-f16` and `subgroups` are requested where the adapter has them and used only by optional
+  variants; every device keeps a core-only path. With `shader-f16`: the matvec's f16 math (with
+  the 0x6400 exponent trick to turn quant values into halves), q·k in f16 in attention, and, on
+  the f16 matmul paths, f16 activations for the matmul inputs (rms_norm / add_rms_norm / swiglu /
+  attention write them directly, so no pack pass runs). With `subgroups` (once the tuner has
+  checked that a row's consecutive invocations share a subgroup): matvec row sums, the norms' row
+  sums (subgroups of at most 32) and attention's per-head tile max.
 - Storage bindings are `read_write` even when only read (a buffer may be bound twice in one
   dispatch at different ranges; WebGPU forbids read-only + writable bindings of one buffer).
 - Activations are f32, token-major: a batch of n tokens of width d is `n * d` floats, token t at
@@ -150,7 +157,20 @@ EOS/EOT/EOM or max_tokens.
   `ctx` positions (configurable, default 4096). Layout per (layer, slot): `[position][128]`.
 - Weights stay in ggml's block layout (Q4_K 144-byte blocks, Q6_K 210-byte blocks). Matrices
   larger than the binding limit (only `output`) are bound in row chunks.
-- Matrix × vector for 1..8 tokens: `wgsl/mul_mat_vec_k.wgsl` (see its header; f32 or q8_1 input).
+- Matrix × vector for 1..8 tokens: `wgsl/mul_mat_vec_k.wgsl` (see its header; f32, f16 or q8_1
+  input). More tokens run as groups of 8 in one dispatch (workgroup_id.z = group), after one
+  conversion pass over all of them; that pass also computes SwiGLU for ffn_down where it exists.
+- q_norm / k_norm, RoPE and the K/V cache writes of a layer run as one pass: `wgsl/qk_rope_kv.wgsl`.
+- Matrix × many tokens (prompts): `wgsl/mul_mat_k.wgsl`, a tiled GEMM (64 rows × 32 tokens per
+  workgroup, or 64 with f16 math) that dequantizes each weight once per tile (f32 or, with
+  `shader-f16`, f16 math). Its workgroup memory is written only as whole vec4s by one thread
+  each: per-component writes to a shared vec4 race on Metal. `Gemm.tune` picks the variant and
+  the token count from which it beats the matvec (never on some GPUs) and keeps what it measured
+  in the tuning (`gemmLog`).
+- Prompt prefix reuse: a new request starts after the longest prompt prefix whose K/V rows some
+  slot's cache still holds (in place, or copied between slots through a staging buffer at the
+  start of the next submit). The last prompt token is always computed; a slot whose sequence went
+  past the window ring is not used (its early rows were overwritten).
 - Shaders use ggml's preprocessor subset: `#ifdef/#ifndef/#else/#endif` and `NAME=value`
   defines (see `kernels/common.ts`).
 

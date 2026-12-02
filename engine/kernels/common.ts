@@ -2,7 +2,11 @@
 
 // ggml's WGSL preprocessor subset: #ifdef/#ifndef/#else/#endif (nestable) and NAME=value defines
 // (whole-word substitution). A define given as `true` only switches #ifdef.
+// NAGA is defined for every shader in Firefox, whose WGSL compiler (naga) needs workarounds.
+export const NAGA = typeof navigator !== 'undefined' && /Firefox\//.test(navigator.userAgent);
+
 export function preprocess(src: string, defs: Record<string, string | number | true>) {
+  if (NAGA) defs = { NAGA: true, ...defs };
   const out: string[] = [];
   const stack: boolean[] = [];
   for (const line of src.split('\n')) {

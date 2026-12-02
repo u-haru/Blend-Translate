@@ -213,16 +213,24 @@ async function mix(el: Element, text: string, level: number, put: (n: Node[]) =>
   return [...box.childNodes];
 }
 
+// Paragraph -> the settings (and settings change) it was translated, or is being translated, with.
+// A paragraph scrolling back into view isn't translated (and counted in the progress) again.
+const rendered = new WeakMap<Element, string>();
+
 async function render(el: Element) {
   if (retired) return;
+  const want = `${st.tgt}/${st.level}`;
+  const tag = `${want}#${prog.gen}`;
+  if (st.on && rendered.get(el) === tag) return;
   el.classList.remove('plm-busy');
   if (!st.on) {
+    rendered.delete(el);
     const o = orig.get(el);
     if (o) el.replaceChildren(...o.nodes), orig.delete(el); // the original nodes, listeners intact
     return;
   }
+  rendered.set(el, tag);
   const text = orig.get(el)?.text ?? (el as HTMLElement).innerText.trim();
-  const want = `${st.tgt}/${st.level}`;
   el.setAttribute('data-plm', want);
   el.classList.add('plm-busy');
   const current = () => el.getAttribute('data-plm') === want && st.on; // settings unchanged meanwhile
@@ -237,7 +245,7 @@ async function render(el: Element) {
   if (!current() || retired) return;
   el.classList.remove('plm-busy');
   if (nodes) put(nodes);
-  else void retryLater(el);
+  else rendered.get(el) === tag && rendered.delete(el), void retryLater(el);
 }
 
 // Paragraphs that failed because the model isn't available (download failed, ...) are tried again

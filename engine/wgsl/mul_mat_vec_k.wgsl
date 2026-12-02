@@ -1,5 +1,6 @@
 // Multi-column mat-vec for Q4_K / Q6_K weights in ggml's block layout, for decode batches of
-// 1..8 columns (tokens).
+// 1..8 columns (tokens). More columns run as groups of params.n columns in one dispatch: group z
+// (workgroup_id.z) reads and writes the columns from 8z on.
 //
 // What limits it is not the weights (read once) but reading the input for every output row and
 // column. So each thread handles ROWS output rows (1, 2 or 4) over a strided slice of K and reads
@@ -22,8 +23,22 @@
 // thread: none = 1, ROWS2 = 2, ROWS2 + ROWS4 = 4; LANES (threads sharing one row, divides 64).
 // Bindings and params match ggml-webgpu's mul_mat, so the same shader runs inside ggml.
 
+//   F16      src1 = activations as f16 (two per u32; from pack_f16.wgsl, or written as f16 by the
+//            kernel that produced them; offset_src1 / stride_11 in halves): half the input reads,
+//            core WGSL only (unpack2x16float). With HALF (needs shader-f16) the weights are also
+//            dequantized and multiplied in f16; the sums stay f32.
+//   SUBGROUPS  the LANES partial sums of a row are added with subgroup shuffles instead of
+//            workgroup memory and a barrier (needs the subgroups feature and a subgroup size >=
+//            LANES; a row's lanes are consecutive invocations, so they share a subgroup).
+
 #ifdef DP4A
 requires packed_4x8_integer_dot_product;
+#endif
+#ifdef HALF
+enable f16;
+#endif
+#ifdef SUBGROUPS
+enable subgroups;
 #endif
 
 struct MulMatParams {
@@ -52,10 +67,38 @@ struct MulMatParams {
 // q8_1 blocks, 9 words each ([d, d*sum] as f16x2, then 32 x i8), column c at c * (k / 32) blocks
 @group(0) @binding(1) var<storage, read_write> src1q: array<u32>;
 #else
+#ifdef F16
+// 4 f16 values per element
+@group(0) @binding(1) var<storage, read_write> src1h: array<vec2<u32>>;
+#else
 @group(0) @binding(1) var<storage, read_write> src1: array<vec4<f32>>;
+#endif
 #endif
 @group(0) @binding(2) var<storage, read_write> dst: array<f32>;
 @group(0) @binding(3) var<uniform> params: MulMatParams;
+
+// Type of the dequantized weights and the products (f16 with HALF).
+#ifdef HALF
+alias F = f16;
+#else
+alias F = f32;
+#endif
+alias V4 = vec4<F>;
+
+#ifdef HALF
+// Two halves packed in a u32 (low first). Firefox's WGSL compiler (naga) gets bitcasts to f16
+// vectors wrong (wrong type, or wrong values), so there (NAGA) they go through f32.
+fn h2(u: u32) -> vec2<f16> {
+#ifdef NAGA
+    return vec2<f16>(unpack2x16float(u));
+#else
+    return bitcast<vec2<f16>>(u);
+#endif
+}
+fn h4u(v: vec2<u32>) -> vec4<f16> {
+    return vec4<f16>(h2(v.x), h2(v.y));
+}
+#endif
 
 const WG: u32 = 64u;
 #ifdef ROWS4
@@ -69,7 +112,9 @@ const ROWS: u32 = 1u;
 #endif
 const ROWS_PER_WG: u32 = (WG / LANES) * ROWS;
 
+#ifndef SUBGROUPS
 var<workgroup> partial: array<f32, WG * 8u * ROWS>;
+#endif
 
 // Per-column sums: a = columns 0-3, b = columns 4-7.
 struct S8 { a: vec4<f32>, b: vec4<f32> };
@@ -81,19 +126,25 @@ fn add8(s: S8, t: S8) -> S8 {
 // Where each column's input starts (vec4 units for f32 input, words for q8_1).
 struct XB { i0: u32, i1: u32, i2: u32, i3: u32, i4: u32, i5: u32, i6: u32, i7: u32 };
 
+var<private> col0: u32; // first column of this workgroup's group (8 * workgroup_id.z)
+
 fn xbase(c: u32) -> u32 {
-    let col = min(c, params.n - 1u);
+    let col = col0 + min(c, params.n - 1u);
 #ifdef DP4A
-    return col * (params.k / 32u) * 9u;
+    return params.offset_src1 + col * (params.k / 32u) * 9u; // offset in words
+#else
+#ifdef F16
+    return params.offset_src1 / 4u + col * (params.stride_11 / 4u); // in halves
 #else
     return params.offset_src1 / 4u + col * (params.stride_11 / 4u);
+#endif
 #endif
 }
 
 // 4 bytes of w, each shifted right by `shift` and masked, as floats.
-fn bytes4(w: u32, shift: u32, mask: u32) -> vec4<f32> {
-    return vec4<f32>(f32((w >> shift) & mask), f32((w >> (8u + shift)) & mask),
-                     f32((w >> (16u + shift)) & mask), f32((w >> (24u + shift)) & mask));
+fn bytes4(w: u32, shift: u32, mask: u32) -> V4 {
+    return V4(F((w >> shift) & mask), F((w >> (8u + shift)) & mask),
+              F((w >> (16u + shift)) & mask), F((w >> (24u + shift)) & mask));
 }
 
 #ifdef Q4_K
@@ -162,48 +213,78 @@ fn coef_q6(blk: u32, j: u32) -> vec4<f32> {
 
 // The same 4 values of x for each column.
 struct X8 {
-    c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32>,
-    c4: vec4<f32>, c5: vec4<f32>, c6: vec4<f32>, c7: vec4<f32>
+    c0: V4, c1: V4, c2: V4, c3: V4,
+    c4: V4, c5: V4, c6: V4, c7: V4
 };
+
+// 4 values of x at element i (vec4 units for f32 input, vec2<u32> units for f16 input).
+fn ldx(i: u32) -> V4 {
+#ifdef F16
+    let h = src1h[i];
+#ifdef HALF
+    return h4u(h);
+#else
+    return vec4<f32>(unpack2x16float(h.x), unpack2x16float(h.y));
+#endif
+#else
+    return src1[i];
+#endif
+}
 
 fn load_x(xb: XB, o: u32) -> X8 {
     var x: X8;
-    x.c0 = src1[xb.i0 + o];
+    x.c0 = ldx(xb.i0 + o);
 #ifdef MULTI
-    x.c1 = src1[xb.i1 + o];
-    x.c2 = src1[xb.i2 + o];
-    x.c3 = src1[xb.i3 + o];
+    x.c1 = ldx(xb.i1 + o);
+    x.c2 = ldx(xb.i2 + o);
+    x.c3 = ldx(xb.i3 + o);
 #endif
 #ifdef COLS8
-    x.c4 = src1[xb.i4 + o];
-    x.c5 = src1[xb.i5 + o];
-    x.c6 = src1[xb.i6 + o];
-    x.c7 = src1[xb.i7 + o];
+    x.c4 = ldx(xb.i4 + o);
+    x.c5 = ldx(xb.i5 + o);
+    x.c6 = ldx(xb.i6 + o);
+    x.c7 = ldx(xb.i7 + o);
 #endif
     return x;
 }
 
-// w · x for every column.
-fn dot8(w: vec4<f32>, x: X8) -> S8 {
+// w · x for every column (a dot of 4 in F, summed in f32).
+fn dot8(w: V4, x: X8) -> S8 {
     var s: S8;
-    s.a.x = dot(w, x.c0);
+    s.a.x = f32(dot(w, x.c0));
 #ifdef MULTI
-    s.a.y = dot(w, x.c1);
-    s.a.z = dot(w, x.c2);
-    s.a.w = dot(w, x.c3);
+    s.a.y = f32(dot(w, x.c1));
+    s.a.z = f32(dot(w, x.c2));
+    s.a.w = f32(dot(w, x.c3));
 #endif
 #ifdef COLS8
-    s.b = vec4<f32>(dot(w, x.c4), dot(w, x.c5), dot(w, x.c6), dot(w, x.c7));
+    s.b = vec4<f32>(f32(dot(w, x.c4)), f32(dot(w, x.c5)), f32(dot(w, x.c6)), f32(dot(w, x.c7)));
 #endif
     return s;
 }
 
+#ifdef HALF
+// Small integers to f16 without conversions: or-ing 0x6400 (1024.0) into a half whose low bits
+// hold b < 1024 gives exactly 1024 + b. `lo` has the even bytes' values in bits 0..9 and 16..25,
+// `hi` the odd ones'; the result is (b0, b1, b2, b3) - off, exact.
+fn h4(lo: u32, hi: u32, off: f16) -> vec4<f16> {
+    let a = h2(lo | 0x64006400u);
+    let b = h2(hi | 0x64006400u);
+    return vec4<f16>(a.x, b.x, a.y, b.y) - vec4<f16>(1024.0h + off);
+}
+#endif
+
 #ifdef Q4_K
 // One weight row's contribution from qs word i of group j: 4 values of each sub-block.
-fn row_q4(bw: u32, j: u32, i: u32, c: vec4<f32>, xl: X8, xh: X8) -> S8 {
+fn row_q4(bw: u32, j: u32, i: u32, c: V4, xl: X8, xh: X8) -> S8 {
     let w = src0[bw + 4u + 8u * j + i];
+#ifdef HALF
+    let wl = h4(w & 0x000F000Fu, (w >> 8u) & 0x000F000Fu, 0.0h) * c.x - c.z;
+    let wh = h4((w >> 4u) & 0x000F000Fu, (w >> 12u) & 0x000F000Fu, 0.0h) * c.y - c.w;
+#else
     let wl = bytes4(w, 0u, 15u) * c.x - c.z;
     let wh = bytes4(w, 4u, 15u) * c.y - c.w;
+#endif
     return add8(dot8(wl, xl), dot8(wh, xh));
 }
 #endif
@@ -211,15 +292,23 @@ fn row_q4(bw: u32, j: u32, i: u32, c: vec4<f32>, xl: X8, xh: X8) -> S8 {
 #ifdef Q6_K
 // One weight row's contribution from run i of group j; `hi` = false: runs at +0/+32 (x1, x2),
 // true: runs at +64/+96 (x1, x2 are then x at +64, +96).
-fn row_q6(blk: u32, j: u32, i: u32, c: vec4<f32>, hi: bool, x1: X8, x2: X8) -> S8 {
+fn row_q6(blk: u32, j: u32, i: u32, c: V4, hi: bool, x1: X8, x2: X8) -> S8 {
     let h = j >> 1u;
     let lq = (j & 1u) * 16u;
     let qa = word_at(blk + 64u * h + lq + 4u * i);
     let qb = word_at(blk + 64u * h + 32u + lq + 4u * i);
     let qh = word_at(blk + 128u + 32u * h + lq + 4u * i);
     let sh = select(0u, 4u, hi);
+#ifdef HALF
+    // the 6-bit values (4 low bits | 2 high bits << 4), one per byte, then minus 32
+    let q1 = ((qa >> sh) & 0x0F0F0F0Fu) | (((qh >> sh) & 0x03030303u) << 4u);
+    let q2 = ((qb >> sh) & 0x0F0F0F0Fu) | (((qh >> (sh + 2u)) & 0x03030303u) << 4u);
+    let w1 = h4(q1 & 0x00FF00FFu, (q1 >> 8u) & 0x00FF00FFu, 32.0h) * select(c.x, c.z, hi);
+    let w2 = h4(q2 & 0x00FF00FFu, (q2 >> 8u) & 0x00FF00FFu, 32.0h) * select(c.y, c.w, hi);
+#else
     let w1 = (bytes4(qa, sh, 15u) + 16.0 * bytes4(qh, sh, 3u) - 32.0) * select(c.x, c.z, hi);
     let w2 = (bytes4(qb, sh, 15u) + 16.0 * bytes4(qh, sh + 2u, 3u) - 32.0) * select(c.y, c.w, hi);
+#endif
     return add8(dot8(w1, x1), dot8(w2, x2));
 }
 #endif
@@ -320,6 +409,7 @@ fn row_q6(w: W6, cf: vec4<f32>, xb: XB, o: u32, lw: u32) -> S8 {
 fn main(@builtin(local_invocation_index) li: u32,
         @builtin(workgroup_id) wid: vec3<u32>,
         @builtin(num_workgroups) nwg: vec3<u32>) {
+    col0 = 8u * wid.z;
     let lane = li % LANES;
     let row0 = (wid.y * nwg.x + wid.x) * ROWS_PER_WG;
     let row = row0 + (li / LANES) * ROWS; // this thread: rows row .. row + ROWS - 1
@@ -387,16 +477,16 @@ fn main(@builtin(local_invocation_index) li: u32,
 #else // f32 input
 #ifdef Q4_K
             let b0 = (rb0 + gb) >> 2u;
-            let c0 = coef_q4(b0, j);
+            let c0 = V4(coef_q4(b0, j));
 #ifdef ROWS2
             let b1 = (rb1 + gb) >> 2u;
-            let c1 = coef_q4(b1, j);
+            let c1 = V4(coef_q4(b1, j));
 #endif
 #ifdef ROWS4
             let b2 = (rb2 + gb) >> 2u;
             let b3 = (rb3 + gb) >> 2u;
-            let c2 = coef_q4(b2, j);
-            let c3 = coef_q4(b3, j);
+            let c2 = V4(coef_q4(b2, j));
+            let c3 = V4(coef_q4(b3, j));
 #endif
             for (var i = 0u; i < 8u; i++) {
                 let xl = load_x(xb, g * 16u + i);
@@ -413,16 +503,16 @@ fn main(@builtin(local_invocation_index) li: u32,
 #endif
 #ifdef Q6_K
             let b0 = rb0 + gb;
-            let c0 = coef_q6(b0, j);
+            let c0 = V4(coef_q6(b0, j));
 #ifdef ROWS2
             let b1 = rb1 + gb;
-            let c1 = coef_q6(b1, j);
+            let c1 = V4(coef_q6(b1, j));
 #endif
 #ifdef ROWS4
             let b2 = rb2 + gb;
             let b3 = rb3 + gb;
-            let c2 = coef_q6(b2, j);
-            let c3 = coef_q6(b3, j);
+            let c2 = V4(coef_q6(b2, j));
+            let c3 = V4(coef_q6(b3, j));
 #endif
             let xg = (g >> 2u) * 64u + 32u * (j >> 1u) + (j & 1u) * 4u;
             for (var i = 0u; i < 4u; i++) {
@@ -445,6 +535,43 @@ fn main(@builtin(local_invocation_index) li: u32,
         }
     }
 
+    let dst_col_stride = select(params.m, params.stride_13, params.stride_13 != 0u);
+    let dst0 = params.offset_dst + col0 * dst_col_stride;
+#ifdef SUBGROUPS
+    // butterfly over the LANES consecutive invocations of each row: every lane ends with the sums
+    for (var s = LANES / 2u; s > 0u; s >>= 1u) {
+        acc0 = add8(acc0, S8(subgroupShuffleXor(acc0.a, s), subgroupShuffleXor(acc0.b, s)));
+#ifdef ROWS2
+        acc1 = add8(acc1, S8(subgroupShuffleXor(acc1.a, s), subgroupShuffleXor(acc1.b, s)));
+#endif
+#ifdef ROWS4
+        acc2 = add8(acc2, S8(subgroupShuffleXor(acc2.a, s), subgroupShuffleXor(acc2.b, s)));
+        acc3 = add8(acc3, S8(subgroupShuffleXor(acc3.a, s), subgroupShuffleXor(acc3.b, s)));
+#endif
+    }
+    // lane c (and c + LANES...) writes column c of the thread's rows
+    for (var c = lane; c < 8u; c += LANES) {
+        if (c < params.n) {
+            let o = dst0 + c * dst_col_stride;
+            if (row < params.m) {
+                dst[o + row] = select(acc0.b[c & 3u], acc0.a[c & 3u], c < 4u);
+            }
+#ifdef ROWS2
+            if (row + 1u < params.m) {
+                dst[o + row + 1u] = select(acc1.b[c & 3u], acc1.a[c & 3u], c < 4u);
+            }
+#endif
+#ifdef ROWS4
+            if (row + 2u < params.m) {
+                dst[o + row + 2u] = select(acc2.b[c & 3u], acc2.a[c & 3u], c < 4u);
+            }
+            if (row + 3u < params.m) {
+                dst[o + row + 3u] = select(acc3.b[c & 3u], acc3.a[c & 3u], c < 4u);
+            }
+#endif
+        }
+    }
+#else
     // partial[((thread * ROWS) + r) * 8 + column]
     let pb = li * ROWS * 8u;
     partial[pb + 0u] = acc0.a.x; partial[pb + 1u] = acc0.a.y; partial[pb + 2u] = acc0.a.z; partial[pb + 3u] = acc0.a.w;
@@ -462,7 +589,6 @@ fn main(@builtin(local_invocation_index) li: u32,
     workgroupBarrier();
 
     // sum the LANES partials of each (row, column)
-    let dst_col_stride = select(params.m, params.stride_13, params.stride_13 != 0u);
     for (var p = li; p < ROWS_PER_WG * 8u; p += WG) {
         let rr = p / 8u;   // row within the workgroup
         let c = p % 8u;
@@ -474,7 +600,8 @@ fn main(@builtin(local_invocation_index) li: u32,
             for (var l = 0u; l < LANES; l++) {
                 t += partial[((slot * LANES + l) * ROWS + r_in) * 8u + c];
             }
-            dst[params.offset_dst + c * dst_col_stride + r] = t;
+            dst[dst0 + c * dst_col_stride + r] = t;
         }
     }
+#endif
 }
