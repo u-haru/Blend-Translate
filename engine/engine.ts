@@ -8,14 +8,15 @@
 // the GPU wait.
 import { AddRmsNorm } from './kernels/add_rms_norm';
 import { Argmax } from './kernels/argmax';
-import { Attention, KvWrite } from './kernels/attention';
+import { Attention } from './kernels/attention';
 import { Uniforms } from './kernels/common';
 import { GetRowsQ4K } from './kernels/get_rows_q4k';
 import { Gemm } from './kernels/matmul';
 import { MatVec, type Path, type Tuning, type Weight } from './kernels/matvec';
 import { Readback } from './kernels/readback';
 import { RmsNorm } from './kernels/rms_norm';
-import { ROPE_FULL, ROPE_WINDOW, RopeNeox } from './kernels/rope_neox';
+import { QkRopeKv } from './kernels/qk_rope_kv';
+import { ROPE_FULL, ROPE_WINDOW } from './kernels/rope_neox';
 import { SwiGlu } from './kernels/swiglu';
 import { HP, isFull, Model } from './model';
 import { Tokenizer } from './tokenizer';
@@ -97,11 +98,10 @@ export class Engine {
   private mv: MatVec;
   private norm: RmsNorm;
   private addNorm: AddRmsNorm;
-  private rope: RopeNeox;
+  private qkr: QkRopeKv;
   private swiglu: SwiGlu;
   private embed: GetRowsQ4K;
   private argmax: Argmax;
-  private kvw: KvWrite;
   private attn: Attention;
 
   // activations, token-major, maxBatch rows
@@ -164,11 +164,10 @@ export class Engine {
     const normSg = !!o.tuning?.sg && o.sgMin >= 4 && o.sgMax > 0 && o.sgMax <= 32;
     this.norm = new RmsNorm(device, Math.max(256, C * 40), normSg);
     this.addNorm = new AddRmsNorm(device, Math.max(256, C * 40), normSg);
-    this.rope = new RopeNeox(device, Math.max(256, C * 20));
+    this.qkr = new QkRopeKv(device, Math.max(64, C * 20));
     this.swiglu = new SwiGlu(device, Math.max(64, C * 20));
     this.embed = new GetRowsQ4K(device, Math.max(8, C * 2));
     this.argmax = new Argmax(device, Math.max(8, C * 4));
-    this.kvw = new KvWrite(device, Math.max(64, C * 20));
     this.attn = new Attention(device, {
       partialCapacity: Math.max(1024, B * 16),
       uniformSlots: Math.max(64, C * 20),
@@ -414,7 +413,7 @@ export class Engine {
     d.queue.writeBuffer(this.bpos, 0, pos);
     d.queue.writeBuffer(this.bmeta, 0, meta);
     this.gemm?.reset();
-    for (const k of [this.mv, this.norm, this.addNorm, this.rope, this.swiglu, this.embed, this.argmax, this.kvw, this.attn]) k.reset();
+    for (const k of [this.mv, this.norm, this.addNorm, this.qkr, this.swiglu, this.embed, this.argmax, this.attn]) k.reset();
     const maxPos = Math.max(...rows.map((r) => r.pos));
 
     const enc = d.createCommandEncoder();
@@ -480,11 +479,9 @@ export class Engine {
     for (let l = 0; l < HP.layers; l++) {
       const ly = L[l], kv = this.kv[l];
       this.matmul(pass, ly.qkv, this.bh, D, n, this.bqkv);
-      this.norm.encode(pass, { x: { buffer: this.bqkv, tokenStride: HP.qkv, headStride: HP.headDim }, w: { buffer: ly.qNorm }, n, heads: HP.heads, dim: HP.headDim });
-      this.norm.encode(pass, { x: { buffer: this.bqkv, offset: HP.heads * HP.headDim, tokenStride: HP.qkv }, w: { buffer: ly.kNorm }, n, dim: HP.headDim });
-      this.rope.encode(pass, { x: { buffer: this.bqkv, tokenStride: HP.qkv }, heads: HP.heads + 1, n, pos: { buffer: this.bpos, offset: at }, params: isFull(l) ? ROPE_FULL : ROPE_WINDOW });
       const cache = { kCache: kv.k, vCache: kv.v, ring: kv.ring, rows: kv.rows };
-      this.kvw.encode(pass, { n, src: this.bqkv, meta: this.bmeta, metaOffset: at * 2, ...cache });
+      // q_norm / k_norm, RoPE, and k / v into the cache
+      this.qkr.encode(pass, { n, qkv: this.bqkv, stride: HP.qkv, meta: this.bmeta, metaOffset: at * 2, qNorm: ly.qNorm, kNorm: ly.kNorm, eps: HP.eps, rope: isFull(l) ? ROPE_FULL : ROPE_WINDOW, ...cache });
       const maxKeys = kv.window ? Math.min(maxPos + 1, kv.window) : maxPos + 1;
       this.attn.encode(pass, { n, window: kv.window, qkv: this.bqkv, meta: this.bmeta, metaOffset: at * 2, out: this.batt, maxKeys, ...cache });
       this.matmul(pass, ly.attnOut, this.batt, HP.heads * HP.headDim, n, this.bo);
@@ -497,8 +494,13 @@ export class Engine {
         next: { w: { buffer: ly.ffnNorm }, out: { buffer: this.bh, stride: D, half: this.f16Acts } },
       });
       this.matmul(pass, ly.up, this.bh, D, n, this.bu);
-      this.swiglu.encode(pass, { u: { buffer: this.bu }, g: { buffer: this.bg, half: this.f16Acts }, n, ff: HP.ffn });
-      this.matmul(pass, ly.down, this.bg, HP.ffn, n, this.bo);
+      if (this.mv.fusesSwiglu && !(this.gemm && n >= this.gemmMin)) {
+        // the matvec's input conversion computes silu(gate) * up itself
+        this.mv.matmul(pass, ly.down, { buffer: this.bu, offset: 0, stride: 2 * HP.ffn, swiglu: true }, n, { buffer: this.bo, offset: 0 }, this.bscratch);
+      } else {
+        this.swiglu.encode(pass, { u: { buffer: this.bu }, g: { buffer: this.bg, half: this.f16Acts }, n, ff: HP.ffn });
+        this.matmul(pass, ly.down, this.bg, HP.ffn, n, this.bo);
+      }
       this.addNorm.encode(pass, {
         x: { buffer: this.bx, stride: D },
         y: { buffer: this.bo, stride: D },

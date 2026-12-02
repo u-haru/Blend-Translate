@@ -36,7 +36,9 @@ export class Weight {
 //   dp4a  quantized to q8_1 first (quantize_q8_1.wgsl), int8 dot products (needs the
 //         packed_4x8_integer_dot_product language feature, which may be emulated, e.g. on Metal)
 export type Path = 'f32' | 'f16' | 'half' | 'dp4a';
-type Src = { buffer: GPUBuffer; offset: number; stride: number };
+// swiglu: the input is ffn_up's output (gate, then up; stride covers both) and the matmul's input
+// is silu(gate) * up, computed by the conversion pass (MatVec.fusesSwiglu: paths that have one).
+type Src = { buffer: GPUBuffer; offset: number; stride: number; swiglu?: boolean };
 
 // Kernel choices measured on this device (MatVec.tune): the path, and [lanes, rows, subgroups 0/1]
 // per weight shape, path and kernel width where they beat the built-in rule.
@@ -64,6 +66,7 @@ const pipeCache = new WeakMap<GPUDevice, Map<string, Pipe>>();
 export class MatVec {
   private pipes: Map<string, Pipe>;
   private prep: Pipe | null;
+  private prepSwiglu: Pipe | null = null;
   readonly uniforms: Uniforms;
   private slot = 0;
 
@@ -76,15 +79,25 @@ export class MatVec {
     if (!pipes) pipeCache.set(device, (pipes = new Map()));
     this.pipes = pipes;
     this.uniforms = new Uniforms(device, uniformSlots, 'matvec params');
-    const src = path === 'dp4a' ? quantSrc : path === 'f32' || direct ? null : packSrc;
-    if (src) {
-      const key = `prep/${path === 'dp4a' ? 'q8' : 'f16'}`;
-      this.prep = pipes.get(key) ?? null;
-      if (!this.prep) {
-        const pipe = pipeline(device, src, key);
-        pipes.set(key, (this.prep = { pipe, groups: new BindGroups(device, pipe.getBindGroupLayout(0)) }));
-      }
-    } else this.prep = null;
+    this.prep = this.prepPipe(false);
+  }
+
+  // Whether matmul takes `swiglu` input (the conversion pass computes it).
+  get fusesSwiglu() {
+    return this.prep !== null;
+  }
+
+  private prepPipe(swiglu: boolean): Pipe | null {
+    const path = this.path;
+    const src = path === 'dp4a' ? quantSrc : path === 'f32' || this.direct ? null : packSrc;
+    if (!src) return null;
+    const key = `prep/${path === 'dp4a' ? 'q8' : 'f16'}${swiglu ? '/swiglu' : ''}`;
+    let p = this.pipes.get(key);
+    if (!p) {
+      const pipe = pipeline(this.device, preprocess(src, swiglu ? { SWIGLU: true } : {}), key);
+      this.pipes.set(key, (p = { pipe, groups: new BindGroups(this.device, pipe.getBindGroupLayout(0)) }));
+    }
+    return p;
   }
 
   // Call once per step before encoding: uniform slots are handed out in encode order.
@@ -103,12 +116,14 @@ export class MatVec {
   // bytes) in one pass. cfg: force one shape (the tuner), else the tuned / built-in one per width.
   matmul(pass: GPUComputePassEncoder, w: Weight, input: Src, cols: number, out: { buffer: GPUBuffer; offset: number }, scratch: GPUBuffer | null, cfg?: Cfg) {
     const path = this.path, k = w.k;
-    if (this.prep) {
+    if (input.swiglu && !this.prep) throw new Error(`matvec path ${path}: no conversion pass to compute SwiGLU in`);
+    const prep = input.swiglu ? (this.prepSwiglu ??= this.prepPipe(true)) : this.prep;
+    if (prep) {
       if (!scratch) throw new Error(`matvec path ${path} needs a scratch buffer`);
       const s = this.slot++;
       this.uniforms.set(s, [input.offset, input.stride, k, cols]);
-      pass.setPipeline(this.prep.pipe);
-      pass.setBindGroup(0, this.prep.groups.get([{ buffer: input.buffer }, { buffer: scratch, offset: 0, size: MatVec.scratchBytes(path, k, cols) }, this.uniforms.binding(s, 16)]));
+      pass.setPipeline(prep.pipe);
+      pass.setBindGroup(0, prep.groups.get([{ buffer: input.buffer }, { buffer: scratch, offset: 0, size: MatVec.scratchBytes(path, k, cols) }, this.uniforms.binding(s, 16)]));
       const [x, y] = grid(this.device, Math.ceil(((path === 'dp4a' ? k / 32 : k / 4) * cols) / 64));
       pass.dispatchWorkgroups(x, y);
     }
