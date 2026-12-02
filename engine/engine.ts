@@ -11,6 +11,7 @@ import { Argmax } from './kernels/argmax';
 import { Attention, KvWrite } from './kernels/attention';
 import { Uniforms } from './kernels/common';
 import { GetRowsQ4K } from './kernels/get_rows_q4k';
+import { Gemm } from './kernels/matmul';
 import { MatVec, type Path, type Tuning, type Weight } from './kernels/matvec';
 import { Readback } from './kernels/readback';
 import { RmsNorm } from './kernels/rms_norm';
@@ -30,6 +31,9 @@ export type EngineOptions = {
   // Matmul kernel choices for this device: a previous run's `engine.tuning` (callers cache it),
   // false for the built-in rule, or undefined to measure them now (MatVec.tune, a few seconds).
   tuning?: Tuning | false;
+  // Matmuls over this many token rows or more use the tiled GEMM (kernels/matmul.ts), 0 never.
+  // Default: as tuned (Gemm.tune), or never without tuning.
+  gemm?: number;
   // Steps per submit: after the first step (prompt and/or decode tokens), every sequence that got
   // logits keeps generating on the GPU, each step's argmax feeding the next step's embedding
   // lookup. Default 4, or 16 where reading results back is slow (Firefox: ~100ms per readback).
@@ -106,6 +110,8 @@ export class Engine {
   private btok: GPUBuffer; // u32 [B]
   private bpos: GPUBuffer; // u32 [chain][B]
   private bmeta: GPUBuffer; // u32 [chain][B][2] (slot, pos)
+  private gemm: Gemm | null;
+  readonly gemmMin: number; // matmuls over this many rows or more use the GEMM (0: never)
   private bscratch: GPUBuffer | null; // matmul input converted for the path (f16 / q8_1)
   // The matmul inputs bh, bhl, batt and bg hold f16 (the kernels writing them do it directly) when
   // the path reads f16 and the device has shader-f16; then there is no pack pass before a matmul.
@@ -116,7 +122,7 @@ export class Engine {
     private device: GPUDevice,
     private model: Model,
     private readbacks: Readback[], // one per submit in flight
-    o: Required<Omit<EngineOptions, 'device' | 'onProgress' | 'tuning' | 'dp4a'>> & { readbackMs: number; tuning: Tuning | null; sgMin: number; sgMax: number; f16Acts: boolean },
+    o: Required<Omit<EngineOptions, 'device' | 'onProgress' | 'tuning' | 'dp4a' | 'gemm'>> & { readbackMs: number; tuning: Tuning | null; sgMin: number; sgMax: number; f16Acts: boolean; gemm?: number },
   ) {
     this.tuning = o.tuning;
     this.slots = o.slots;
@@ -142,6 +148,8 @@ export class Engine {
       HP.layers * perLayerGroup * (groups(B) + (C - 1) * groups(o.slots)) + C * groups(o.slots) * (1 + model.output.chunks.length);
     this.f16Acts = o.f16Acts;
     this.mv = new MatVec(device, o.path, mvSlots + 64, o.tuning, o.sgMin, o.f16Acts);
+    this.gemmMin = o.gemm ?? o.tuning?.gemm ?? 0;
+    this.gemm = this.gemmMin ? new Gemm(device, o.f16Acts, C * (HP.layers * 4 * layerChunks + model.output.chunks.length) + 64) : null;
     // row sums by subgroups: they must fit in the 32-thread rows (128-value heads) and, as the tuner
     // checked, be made of consecutive invocations
     const normSg = !!o.tuning?.sg && o.sgMin >= 4 && o.sgMax > 0 && o.sgMax <= 32;
@@ -215,7 +223,11 @@ export class Engine {
     }
     const path = forced ?? tuning?.path ?? paths[0];
     const f16Acts = hasF16 && (path === 'f16' || path === 'half');
-    return new Engine(device, model, readbacks, { slots, ctx: opts.ctx ?? 4096, maxBatch: opts.maxBatch ?? 64, path, chain, depth, readbackMs, tuning, sgMin, sgMax, f16Acts });
+    if (tuning && tuning.gemm === undefined) {
+      const weights = [...model.layers.flatMap((l) => [l.qkv, l.attnOut, l.up, l.down])];
+      tuning = { ...tuning, gemm: await Gemm.tune(device, weights, path, tuning, sgMin, f16Acts) };
+    }
+    return new Engine(device, model, readbacks, { slots, ctx: opts.ctx ?? 4096, maxBatch: opts.maxBatch ?? 64, path, chain, depth, readbackMs, tuning, sgMin, sgMax, f16Acts, gemm: opts.gemm });
   }
 
   // Median time from submit to values for a trivial readback (Chrome ~3ms, Firefox ~100ms).
@@ -364,6 +376,7 @@ export class Engine {
     for (let k = 1; k < chain; k++) need.forEach((ri, i) => put(k, i, rows[ri].slot, rows[ri].pos + k));
     d.queue.writeBuffer(this.bpos, 0, pos);
     d.queue.writeBuffer(this.bmeta, 0, meta);
+    this.gemm?.reset();
     for (const k of [this.mv, this.norm, this.addNorm, this.rope, this.swiglu, this.embed, this.argmax, this.kvw, this.attn]) k.reset();
     const maxPos = Math.max(...rows.map((r) => r.pos));
 
@@ -453,8 +466,10 @@ export class Engine {
     }
   }
 
-  // out[c][0..w.n) = W · in[c] for the n token rows of `input` (row stride k), 8 columns at a time.
+  // out[c][0..w.n) = W · in[c] for the n token rows of `input` (row stride k): by the GEMM from
+  // gemmMin rows (prompts), else by the matvec, 8 columns at a time.
   private matmul(pass: GPUComputePassEncoder, w: Weight, input: GPUBuffer, k: number, n: number, out: GPUBuffer) {
+    if (this.gemm && n >= this.gemmMin) return this.gemm.matmul(pass, w, { buffer: input, offset: 0, stride: k }, n, { buffer: out, offset: 0 });
     for (let c0 = 0; c0 < n; c0 += 8) {
       this.mv.matmul(pass, w, { buffer: input, offset: c0 * k, stride: k }, Math.min(8, n - c0), { buffer: out, offset: c0 * w.n }, this.bscratch);
     }

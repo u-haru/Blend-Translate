@@ -4,6 +4,7 @@
 //   ?fallback=1   software adapter (SwiftShader)
 //   ?path=f32|f16|half|dp4a   force the matmul path (?dp4a=0|1: f32 / dp4a)
 //   ?tune=0       skip measuring the matmul kernels (use the built-in rule)
+//   ?gemm=N       matmuls over N+ token rows use the tiled GEMM (0: never; default: as tuned)
 //   ?mode=parallel|sequential   all prompts at once (default) or one after another
 //   ?slots=8&maxBatch=64&rep=1 (repeat the whole set; timings use the last repetition)
 import { Engine } from '../engine';
@@ -25,9 +26,9 @@ async function main() {
   const tFetch = performance.now() - t0;
   const dp4a = q.has('dp4a') ? q.get('dp4a') === '1' : undefined;
   const path = (q.get('path') ?? undefined) as Path | undefined;
-  const engine = await Engine.create(file, { device, dp4a, path, tuning: q.get('tune') === '0' ? false : undefined, slots: +(q.get('slots') ?? 8), maxBatch: +(q.get('maxBatch') ?? 64), chain: q.has('chain') ? +q.get('chain')! : undefined, depth: q.has('depth') ? +q.get('depth')! : undefined });
+  const engine = await Engine.create(file, { device, dp4a, path, tuning: q.get('tune') === '0' ? false : undefined, gemm: q.has('gemm') ? +q.get('gemm')! : undefined, slots: +(q.get('slots') ?? 8), maxBatch: +(q.get('maxBatch') ?? 64), chain: q.has('chain') ? +q.get('chain')! : undefined, depth: q.has('depth') ? +q.get('depth')! : undefined });
   const tLoad = performance.now() - t0 - tFetch;
-  log(`model fetched in ${tFetch.toFixed(0)} ms, engine ready in ${tLoad.toFixed(0)} ms; chain=${engine.chain} path=${engine.path} readback=${engine.readbackMs.toFixed(1)}ms adapter=${adapter.info.vendor} ${adapter.info.architecture}`);
+  log(`model fetched in ${tFetch.toFixed(0)} ms, engine ready in ${tLoad.toFixed(0)} ms; chain=${engine.chain} path=${engine.path} gemm=${engine.gemmMin} readback=${engine.readbackMs.toFixed(1)}ms adapter=${adapter.info.vendor} ${adapter.info.architecture}`);
 
   const refs: Ref[] = (await (await fetch('/native/ref/gen.jsonl')).text())
     .trim()
