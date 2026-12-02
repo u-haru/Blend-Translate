@@ -150,7 +150,7 @@ export class Engine {
     // has up to maxBatch rows (prompt tokens), the chained steps up to `slots` rows; the output
     // matrix runs on the rows that need logits (<= slots) in every step.
     const C = o.chain;
-    const groups = (rows: number) => Math.ceil(rows / 8);
+    const groups = (rows: number) => Math.min(2, Math.ceil(rows / 8)); // groups of 8 + the rest
     const layerChunks = Math.max(...model.layers.flatMap((l) => [l.qkv, l.attnOut, l.up, l.down].map((w) => w.chunks.length)));
     const perLayerGroup = 4 * (1 + layerChunks); // 4 matrices per layer
     const mvSlots =
@@ -190,7 +190,7 @@ export class Engine {
     this.btok = f32(device, 'tokens', B);
     this.bpos = f32(device, 'pos', C * B);
     this.bmeta = f32(device, 'meta', C * B * 2);
-    const scratch = MatVec.scratchBytes(o.path, HP.ffn, 8); // the widest input is ffn_down's 6144
+    const scratch = MatVec.scratchBytes(o.path, HP.ffn, B); // the widest input is ffn_down's 6144
     this.bscratch = scratch ? device.createBuffer({ label: 'matmul input', size: scratch, usage: GPUBufferUsage.STORAGE }) : null;
     this.bcopy = device.createBuffer({ label: 'cache copy', size: HP.window * KV_ROW, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     this.kv = Array.from({ length: HP.layers }, (_, l) => {
@@ -512,11 +512,9 @@ export class Engine {
   }
 
   // out[c][0..w.n) = W · in[c] for the n token rows of `input` (row stride k): by the GEMM from
-  // gemmMin rows (prompts), else by the matvec, 8 columns at a time.
+  // gemmMin rows (prompts), else by the matvec (groups of 8 columns in one dispatch).
   private matmul(pass: GPUComputePassEncoder, w: Weight, input: GPUBuffer, k: number, n: number, out: GPUBuffer) {
     if (this.gemm && n >= this.gemmMin) return this.gemm.matmul(pass, w, { buffer: input, offset: 0, stride: k }, n, { buffer: out, offset: 0 });
-    for (let c0 = 0; c0 < n; c0 += 8) {
-      this.mv.matmul(pass, w, { buffer: input, offset: c0 * k, stride: k }, Math.min(8, n - c0), { buffer: out, offset: c0 * w.n }, this.bscratch);
-    }
+    this.mv.matmul(pass, w, { buffer: input, offset: 0, stride: k }, n, { buffer: out, offset: 0 }, this.bscratch);
   }
 }

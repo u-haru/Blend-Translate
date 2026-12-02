@@ -1,5 +1,6 @@
 // Multi-column mat-vec for Q4_K / Q6_K weights in ggml's block layout, for decode batches of
-// 1..8 columns (tokens).
+// 1..8 columns (tokens). More columns run as groups of params.n columns in one dispatch: group z
+// (workgroup_id.z) reads and writes the columns from 8z on.
 //
 // What limits it is not the weights (read once) but reading the input for every output row and
 // column. So each thread handles ROWS output rows (1, 2 or 4) over a strided slice of K and reads
@@ -110,10 +111,12 @@ fn add8(s: S8, t: S8) -> S8 {
 // Where each column's input starts (vec4 units for f32 input, words for q8_1).
 struct XB { i0: u32, i1: u32, i2: u32, i3: u32, i4: u32, i5: u32, i6: u32, i7: u32 };
 
+var<private> col0: u32; // first column of this workgroup's group (8 * workgroup_id.z)
+
 fn xbase(c: u32) -> u32 {
-    let col = min(c, params.n - 1u);
+    let col = col0 + min(c, params.n - 1u);
 #ifdef DP4A
-    return col * (params.k / 32u) * 9u;
+    return params.offset_src1 + col * (params.k / 32u) * 9u; // offset in words
 #else
 #ifdef F16
     return params.offset_src1 / 4u + col * (params.stride_11 / 4u); // in halves
@@ -391,6 +394,7 @@ fn row_q6(w: W6, cf: vec4<f32>, xb: XB, o: u32, lw: u32) -> S8 {
 fn main(@builtin(local_invocation_index) li: u32,
         @builtin(workgroup_id) wid: vec3<u32>,
         @builtin(num_workgroups) nwg: vec3<u32>) {
+    col0 = 8u * wid.z;
     let lane = li % LANES;
     let row0 = (wid.y * nwg.x + wid.x) * ROWS_PER_WG;
     let row = row0 + (li / LANES) * ROWS; // this thread: rows row .. row + ROWS - 1
@@ -517,6 +521,7 @@ fn main(@builtin(local_invocation_index) li: u32,
     }
 
     let dst_col_stride = select(params.m, params.stride_13, params.stride_13 != 0u);
+    let dst0 = params.offset_dst + col0 * dst_col_stride;
 #ifdef SUBGROUPS
     // butterfly over the LANES consecutive invocations of each row: every lane ends with the sums
     for (var s = LANES / 2u; s > 0u; s >>= 1u) {
@@ -532,7 +537,7 @@ fn main(@builtin(local_invocation_index) li: u32,
     // lane c (and c + LANES...) writes column c of the thread's rows
     for (var c = lane; c < 8u; c += LANES) {
         if (c < params.n) {
-            let o = params.offset_dst + c * dst_col_stride;
+            let o = dst0 + c * dst_col_stride;
             if (row < params.m) {
                 dst[o + row] = select(acc0.b[c & 3u], acc0.a[c & 3u], c < 4u);
             }
@@ -580,7 +585,7 @@ fn main(@builtin(local_invocation_index) li: u32,
             for (var l = 0u; l < LANES; l++) {
                 t += partial[((slot * LANES + l) * ROWS + r_in) * 8u + c];
             }
-            dst[params.offset_dst + c * dst_col_stride + r] = t;
+            dst[dst0 + c * dst_col_stride + r] = t;
         }
     }
 #endif

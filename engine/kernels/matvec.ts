@@ -97,9 +97,10 @@ export class MatVec {
     return path === 'dp4a' ? (k / 32) * cols * 36 : path === 'f32' ? 0 : k * cols * 2;
   }
 
-  // out[c][row] (f32, at out offset floats + c * w.n) = W · input column c, for c < cols (1..8).
-  // The input is [cols][k] at (buffer, offset, stride), in f32 values (or f16 ones when direct);
-  // paths other than f32 first convert it into `scratch` (MatVec.scratchBytes(path, k, 8) bytes).
+  // out[c][row] (f32, at out offset floats + c * w.n) = W · input column c, for c < cols. The
+  // input is [cols][k] at (buffer, offset, stride), in f32 values (or f16 ones when direct); paths
+  // other than f32 first convert all of it into `scratch` (MatVec.scratchBytes(path, k, cols)
+  // bytes) in one pass. cfg: force one shape (the tuner), else the tuned / built-in one per width.
   matmul(pass: GPUComputePassEncoder, w: Weight, input: Src, cols: number, out: { buffer: GPUBuffer; offset: number }, scratch: GPUBuffer | null, cfg?: Cfg) {
     const path = this.path, k = w.k;
     if (this.prep) {
@@ -107,25 +108,36 @@ export class MatVec {
       const s = this.slot++;
       this.uniforms.set(s, [input.offset, input.stride, k, cols]);
       pass.setPipeline(this.prep.pipe);
-      pass.setBindGroup(0, this.prep.groups.get([{ buffer: input.buffer }, { buffer: scratch, offset: 0, size: MatVec.scratchBytes(path, k, 8) }, this.uniforms.binding(s, 16)]));
+      pass.setBindGroup(0, this.prep.groups.get([{ buffer: input.buffer }, { buffer: scratch, offset: 0, size: MatVec.scratchBytes(path, k, cols) }, this.uniforms.binding(s, 16)]));
       const [x, y] = grid(this.device, Math.ceil(((path === 'dp4a' ? k / 32 : k / 4) * cols) / 64));
       pass.dispatchWorkgroups(x, y);
     }
-    const width = MatVec.width(cols);
-    const c = cfg ?? this.config(w, width, cols);
+    // groups of 8 columns in one dispatch per weight chunk, the 1..7 left over in one more
+    const full = Math.floor(cols / 8), rest = cols % 8;
+    if (full) this.dispatch(pass, w, input, 0, 8, full, cols, out, scratch, cfg);
+    if (rest) this.dispatch(pass, w, input, full * 8, rest, 1, cols, out, scratch, cfg);
+  }
+
+  // `count` groups of n columns from column c0 (the kernel adds 8 columns per group).
+  private dispatch(pass: GPUComputePassEncoder, w: Weight, input: Src, c0: number, n: number, count: number, cols: number, out: { buffer: GPUBuffer; offset: number }, scratch: GPUBuffer | null, cfg?: Cfg) {
+    const path = this.path, k = w.k;
+    const width = MatVec.width(n);
+    const c = cfg ?? this.config(w, width, n);
     const { pipe, groups } = this.get(w.type, width, c);
     pass.setPipeline(pipe);
     const asIs = path === 'f32' || this.direct; // the kernel reads `input` itself
+    // where column c0 starts: in input values, or in the scratch (q8_1 words / halves)
+    const off = asIs ? input.offset + c0 * input.stride : path === 'dp4a' ? c0 * (k / 32) * 9 : c0 * k;
     for (const ch of w.chunks) {
       const s = this.slot++;
-      // offset_src0 (blocks), offset_src1 (floats), offset_dst (floats), m (rows of this chunk), n, k,
-      // stride_01 (blocks), stride_11, -, -, -, dst column stride (floats; the full N, so chunks
-      // land side by side), ...
-      this.uniforms.set(s, [0, asIs ? input.offset : 0, out.offset + ch.row0, ch.rows, cols, k, k / 256, asIs ? input.stride : k, 0, 0, 0, w.n, 1, 1, 1, 1]);
+      // offset_src0 (blocks), offset_src1, offset_dst (floats), m (rows of this chunk), n (columns
+      // per group), k, stride_01 (blocks), stride_11, -, -, -, dst column stride (floats; the full
+      // N, so chunks land side by side), ...
+      this.uniforms.set(s, [0, off, out.offset + c0 * w.n + ch.row0, ch.rows, n, k, k / 256, asIs ? input.stride : k, 0, 0, 0, w.n, 1, 1, 1, 1]);
       const src1: GPUBufferBinding = asIs ? { buffer: input.buffer } : { buffer: scratch!, offset: 0, size: MatVec.scratchBytes(path, k, cols) };
       pass.setBindGroup(0, groups.get([{ buffer: w.buffer, offset: ch.offset, size: ch.size }, src1, { buffer: out.buffer }, this.uniforms.binding(s, 64)]));
       const [x, y] = grid(this.device, Math.ceil(ch.rows / ((64 / c.lanes) * c.rows)));
-      pass.dispatchWorkgroups(x, y);
+      pass.dispatchWorkgroups(x, y, count);
     }
   }
 

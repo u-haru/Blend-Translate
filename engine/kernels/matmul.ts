@@ -54,7 +54,7 @@ export class Gemm {
   }
 
   // The fewest columns from which the GEMM runs the model's matrices clearly (10%) faster than the
-  // tuned matvec in groups of 8, timed at 16, 32 and 64 columns over all of them in forward order
+  // tuned matvec, timed at 16, 32 and 64 columns over all of them in forward order
   // (as MatVec.tune does); 0 if it never does. Each count is timed twice so noise can't pick it.
   static async tune(device: GPUDevice, weights: Weight[], path: Path, tuning: Tuning | null, sgMin: number, half: boolean): Promise<number> {
     const COLS = [16, 32, 64];
@@ -66,7 +66,7 @@ export class Gemm {
     if (half) device.queue.writeBuffer(x, 0, new Uint16Array(xs.length).map((_, i) => f16bits(xs[i])));
     else device.queue.writeBuffer(x, 0, xs);
     const out = device.createBuffer({ size: maxN * C * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-    const scratchBytes = MatVec.scratchBytes(path, maxK, 8);
+    const scratchBytes = MatVec.scratchBytes(path, maxK, C);
     const scratch = scratchBytes ? device.createBuffer({ size: scratchBytes, usage: GPUBufferUsage.STORAGE }) : null;
     const SLOTS = 4096;
     const mv = new MatVec(device, path, SLOTS, tuning, sgMin, half);
@@ -78,7 +78,7 @@ export class Gemm {
       for (let r = 0; r < rep; r++)
         for (const w of ws) {
           if (useGemm) gemm.matmul(pass, w, { buffer: x, offset: 0, stride: w.k }, cols, { buffer: out, offset: 0 });
-          else for (let c0 = 0; c0 < cols; c0 += 8) mv.matmul(pass, w, { buffer: x, offset: c0 * w.k, stride: w.k }, Math.min(8, cols - c0), { buffer: out, offset: c0 * w.n }, scratch);
+          else mv.matmul(pass, w, { buffer: x, offset: 0, stride: w.k }, cols, { buffer: out, offset: 0 }, scratch);
         }
       pass.end();
       Uniforms.flushAll();
@@ -92,7 +92,7 @@ export class Gemm {
       return (performance.now() - t) / rep;
     };
     const time = async (useGemm: boolean, cols: number) => {
-      const per = weights.reduce((a, w) => a + w.chunks.length * (useGemm ? 1 : 2 * Math.ceil(cols / 8)), 0);
+      const per = weights.reduce((a, w) => a + w.chunks.length * (useGemm ? 1 : 3), 0);
       const max = Math.max(1, Math.floor(SLOTS / per));
       await run(useGemm, cols, 1); // warm-up
       let rep = 1;
