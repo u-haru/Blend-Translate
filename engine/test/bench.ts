@@ -28,6 +28,8 @@ async function main() {
   const file = await (await fetch('/model.gguf')).blob();
   const opts: any = { device, slots: 16, path: (q.get('path') ?? undefined) as Path | undefined, tuning: q.get('tune') === '0' ? false : undefined };
   if (q.has('gemm')) opts.gemm = +q.get('gemm')!;
+  if (q.has('gemm16')) opts.gemm16 = q.get('gemm16') === '1';
+  if (q.has('gemmTn')) opts.gemmTn = +q.get('gemmTn')!;
   const engine = await Engine.create(file, opts);
   log(`path=${engine.path} gemm=${(engine as any).gemmMin ?? '-'} tuning=${JSON.stringify(engine.tuning)}`);
   // warm-up as the host does (pipelines compiled before timing)
@@ -61,7 +63,7 @@ async function main() {
       genPerSec: +((gen / busy) * 1000).toFixed(0), allPerSec: +(((st.tokens - s0.tokens) / busy) * 1000).toFixed(0),
       steps: st.steps - s0.steps, msPerStep: +(busy / (st.steps - s0.steps)).toFixed(2),
       reused: st.reused === undefined ? null : st.reused - s0.reused,
-      path: engine.path, gemm: (engine as any).gemmMin, gemm16: engine.tuning?.gemm16,
+      path: engine.path, gemm: (engine as any).gemmMin, gemmTn: engine.tuning?.gemmTn, gemm16: engine.tuning?.gemm16, gemmLog: engine.tuning?.gemmLog,
     };
     log(JSON.stringify(res));
   }

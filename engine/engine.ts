@@ -36,6 +36,7 @@ export type EngineOptions = {
   // Default: as tuned (Gemm.tune), or never without tuning.
   gemm?: number;
   gemm16?: boolean; // the GEMM's f16-math variant (default: as tuned; needs shader-f16)
+  gemmTn?: 32 | 64; // columns per GEMM tile (default: as tuned)
   // Steps per submit: after the first step (prompt and/or decode tokens), every sequence that got
   // logits keeps generating on the GPU, each step's argmax feeding the next step's embedding
   // lookup. Default 4, or 16 where reading results back is slow (Firefox: ~100ms per readback).
@@ -131,7 +132,7 @@ export class Engine {
     private device: GPUDevice,
     private model: Model,
     private readbacks: Readback[], // one per submit in flight
-    o: Required<Omit<EngineOptions, 'device' | 'onProgress' | 'tuning' | 'dp4a' | 'gemm' | 'gemm16'>> & { readbackMs: number; tuning: Tuning | null; sgMin: number; sgMax: number; f16Acts: boolean; gemm?: number; gemm16?: boolean },
+    o: Required<Omit<EngineOptions, 'device' | 'onProgress' | 'tuning' | 'dp4a' | 'gemm' | 'gemm16' | 'gemmTn'>> & { readbackMs: number; tuning: Tuning | null; sgMin: number; sgMax: number; f16Acts: boolean; gemm?: number; gemm16?: boolean; gemmTn?: 32 | 64 },
   ) {
     this.tuning = o.tuning;
     this.slots = o.slots;
@@ -160,7 +161,8 @@ export class Engine {
     this.mv = new MatVec(device, o.path, mvSlots + 64, o.tuning, o.sgMin, o.f16Acts);
     this.gemmMin = o.gemm ?? o.tuning?.gemm ?? 0;
     const math16 = !!(o.gemm16 ?? o.tuning?.gemm16) && device.features.has('shader-f16');
-    this.gemm = this.gemmMin ? new Gemm(device, o.f16Acts, C * (HP.layers * 4 * layerChunks + model.output.chunks.length) + 64, math16) : null;
+    const tn = o.gemmTn ?? o.tuning?.gemmTn ?? 32;
+    this.gemm = this.gemmMin ? new Gemm(device, o.f16Acts, C * (HP.layers * 4 * layerChunks + model.output.chunks.length) + 64, { tn, math16 }) : null;
     // row sums by subgroups: they must fit in the 32-thread rows (128-value heads) and, as the tuner
     // checked, be made of consecutive invocations
     const normSg = !!o.tuning?.sg && o.sgMin >= 4 && o.sgMax > 0 && o.sgMax <= 32;
@@ -237,9 +239,9 @@ export class Engine {
     if (tuning && tuning.gemm === undefined) {
       const weights = [...model.layers.flatMap((l) => [l.qkv, l.attnOut, l.up, l.down])];
       const g = await Gemm.tune(device, weights, path, tuning, sgMin, f16Acts);
-      tuning = { ...tuning, gemm: g.min, gemm16: g.math16 };
+      tuning = { ...tuning, gemm: g.min, gemmTn: g.variant.tn, gemm16: g.variant.math16, gemmLog: g.log };
     }
-    return new Engine(device, model, readbacks, { slots, ctx: opts.ctx ?? 4096, maxBatch: opts.maxBatch ?? 64, path, chain, depth, readbackMs, tuning, sgMin, sgMax, f16Acts, gemm: opts.gemm, gemm16: opts.gemm16 });
+    return new Engine(device, model, readbacks, { slots, ctx: opts.ctx ?? 4096, maxBatch: opts.maxBatch ?? 64, path, chain, depth, readbackMs, tuning, sgMin, sgMax, f16Acts, gemm: opts.gemm, gemm16: opts.gemm16, gemmTn: opts.gemmTn });
   }
 
   // Median time from submit to values for a trivial readback (Chrome ~3ms, Firefox ~100ms).

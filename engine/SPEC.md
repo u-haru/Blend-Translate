@@ -162,9 +162,11 @@ EOS/EOT/EOM or max_tokens.
   conversion pass over all of them; that pass also computes SwiGLU for ffn_down where it exists.
 - q_norm / k_norm, RoPE and the K/V cache writes of a layer run as one pass: `wgsl/qk_rope_kv.wgsl`.
 - Matrix × many tokens (prompts): `wgsl/mul_mat_k.wgsl`, a tiled GEMM (64 rows × 32 tokens per
-  workgroup) that dequantizes each weight once per 32 tokens (f32 or, with `shader-f16`, f16
-  math); used from the token count where the tuner measured it faster than the matvec
-  (`Gemm.tune`, never on some GPUs).
+  workgroup, or 64 with f16 math) that dequantizes each weight once per tile (f32 or, with
+  `shader-f16`, f16 math). Its workgroup memory is written only as whole vec4s by one thread
+  each: per-component writes to a shared vec4 race on Metal. `Gemm.tune` picks the variant and
+  the token count from which it beats the matvec (never on some GPUs) and keeps what it measured
+  in the tuning (`gemmLog`).
 - Prompt prefix reuse: a new request starts after the longest prompt prefix whose K/V rows some
   slot's cache still holds (in place, or copied between slots through a staging buffer at the
   start of the next submit). The last prompt token is always computed; a slot whose sequence went

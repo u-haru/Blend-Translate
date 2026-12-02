@@ -1,18 +1,22 @@
 // Matrix (Q4_K / Q6_K, ggml block layout) × many activation columns (prompt tokens): a tiled
-// GEMM for when the matvec (mul_mat_vec_k.wgsl, 1..8 columns per call) would dequantize every
+// GEMM for when the matvec (mul_mat_vec_k.wgsl, groups of 8 columns) would dequantize every
 // weight again for each group of 8 columns.
 //
-// A workgroup computes a tile of TM = 64 output rows × TN = 32 columns. It walks K in chunks of
-// KC = 32 values (one Q4_K sub-block / one Q6_K quadrant of a half): the 64 rows' 32 weights are
-// dequantized once into workgroup memory (ws, [k][row]), the 32 columns' 32 inputs loaded next to
-// them (xs, [k][col]), and each of the 128 threads accumulates a 4 × 4 block of outputs from
-// them. Dequantizing is shared by all TN columns, so on GPUs where the matvec is compute-bound
-// (Apple's) a prompt costs mostly the multiply-adds.
+// A workgroup of 128 threads computes a tile of TM = 64 output rows × TN (32 or 64) columns. It
+// walks K in chunks of KC = 32 values (one Q4_K sub-block / one Q6_K quadrant of a half): the 64
+// rows' 32 weights are dequantized once into workgroup memory (ws, [row][k]), the TN columns' 32
+// inputs loaded next to them (xs, [col][k]), and each thread accumulates 4 rows × TN / 8 columns
+// as 4-value dot products.
+//
+// Workgroup memory is only written as whole vec4s, one writer each (writing single components of a
+// shared vec4 from different threads races on some GPUs: Metal turns it into a read-modify-write
+// of the vector). Rows of ws / xs are padded to 9 vec4s and a thread's rows / columns are 16 / 8
+// apart, so the threads of a subgroup read different banks.
 //
 // Defines: Q4_K or Q6_K; F16: the input is f16 (two per u32; offsets and strides in halves),
-// else f32. Core WGSL only; 12 KiB of workgroup memory.
-// HALF (needs shader-f16): the tiles are kept in f16 (6 KiB) and multiplied in f16, 8 products
-// at a time before they are added to the f32 sums (GPUs with fast f16 math: Apple's).
+// else f32; HALF (needs shader-f16): tiles in f16 and f16 products, 8 at a time before they are
+// added to the f32 sums (GPUs with fast f16 math); TN64 (with HALF only): 64 columns per tile, else
+// 32. Workgroup memory: (64 + TN) × 9 vec4s (9 KiB f16 TN64, 13.5 KiB f32 TN32).
 
 #ifdef HALF
 enable f16;
@@ -34,7 +38,7 @@ struct Params {
 
 @group(0) @binding(0) var<storage, read_write> src0: array<u32>;
 #ifdef F16
-@group(0) @binding(1) var<storage, read_write> src1: array<u32>;
+@group(0) @binding(1) var<storage, read_write> src1: array<vec2<u32>>; // 4 halves each
 #else
 @group(0) @binding(1) var<storage, read_write> src1: array<vec4<f32>>;
 #endif
@@ -42,11 +46,17 @@ struct Params {
 @group(0) @binding(3) var<uniform> params: Params;
 
 const TM: u32 = 64u;
+#ifdef TN64
+const TN: u32 = 64u;
+#else
 const TN: u32 = 32u;
+#endif
 const KC: u32 = 32u;
+const RS: u32 = KC / 4u + 1u; // vec4s per padded row of ws / xs
+const XV: u32 = TN / 16u;     // vec4s of input each thread loads per chunk
 
-var<workgroup> ws: array<vec4<S>, 512>; // [KC][TM / 4]
-var<workgroup> xs: array<vec4<S>, 256>; // [KC][TN / 4]
+var<workgroup> ws: array<vec4<S>, TM * RS>; // [row][k / 4]
+var<workgroup> xs: array<vec4<S>, TN * RS>; // [col][k / 4]
 
 // 4 bytes of w, each shifted right by `shift` and masked, as floats.
 fn bytes4(w: u32, shift: u32, mask: u32) -> vec4<f32> {
@@ -128,105 +138,151 @@ fn dequant(row: u32, kc: u32, hf: u32) -> array<vec4<f32>, 4> {
 }
 #endif
 
-// 8 input values of column c at k (k multiple of 8), zeros past n.
-fn load_x(c: u32, k: u32) -> array<vec4<f32>, 2> {
-    var out: array<vec4<f32>, 2>;
-    if (c >= params.n) {
-        return out;
-    }
-    let at = params.offset_src1 + c * params.stride_src1 + k;
+// 4 input values of column c (< n) at k (multiple of 4).
+fn load_x(c: u32, k: u32) -> vec4<S> {
+    let at = (params.offset_src1 + c * params.stride_src1 + k) / 4u;
 #ifdef F16
-    let w = at / 2u;
-    out[0] = vec4<f32>(unpack2x16float(src1[w]), unpack2x16float(src1[w + 1u]));
-    out[1] = vec4<f32>(unpack2x16float(src1[w + 2u]), unpack2x16float(src1[w + 3u]));
+    let w = src1[at];
+#ifdef HALF
+    return bitcast<vec4<f16>>(w);
 #else
-    out[0] = src1[at / 4u];
-    out[1] = src1[at / 4u + 1u];
+    return vec4<f32>(unpack2x16float(w.x), unpack2x16float(w.y));
 #endif
-    return out;
+#else
+#ifdef HALF
+    return vec4<f16>(clamp(src1[at], vec4<f32>(-65504.0), vec4<f32>(65504.0)));
+#else
+    return src1[at];
+#endif
+#endif
+}
+
+// Column c of rows r, r + 16, r + 32, r + 48 (component j of s0..s3).
+fn store(c: u32, j: u32, r: u32, s0: vec4<f32>, s1: vec4<f32>, s2: vec4<f32>, s3: vec4<f32>) {
+    if (c >= params.n) {
+        return;
+    }
+    let o = params.offset_dst + c * params.dst_stride + r;
+    if (r < params.m) {
+        dst[o] = s0[j];
+    }
+    if (r + 16u < params.m) {
+        dst[o + 16u] = s1[j];
+    }
+    if (r + 32u < params.m) {
+        dst[o + 32u] = s2[j];
+    }
+    if (r + 48u < params.m) {
+        dst[o + 48u] = s3[j];
+    }
+}
+
+// sJ += (wJ · x0, wJ · x1, wJ · x2, wJ · x3): 4 rows × 4 columns of 4-value dot products.
+struct Acc { s0: vec4<f32>, s1: vec4<f32>, s2: vec4<f32>, s3: vec4<f32> };
+
+fn dots(w: vec4<S>, x0: vec4<S>, x1: vec4<S>, x2: vec4<S>, x3: vec4<S>) -> vec4<S> {
+    return vec4<S>(dot(w, x0), dot(w, x1), dot(w, x2), dot(w, x3));
 }
 
 @compute @workgroup_size(128)
 fn main(@builtin(local_invocation_index) li: u32, @builtin(workgroup_id) wid: vec3<u32>) {
     let row0 = wid.x * TM;
     let col0 = wid.y * TN;
-    let rg = li % 16u; // rows 4rg .. 4rg + 3 of the tile
-    let cg = li / 16u; // columns 4cg .. 4cg + 3
-    // loaders: weights of row li / 2, values 16 (li % 2) ..; input of column li / 4, values 8 (li % 4) ..
+    // compute: rows rg + 16i, columns cg + 8j (and 32 + cg + 8j with TN64)
+    let rg = li % 16u;
+    let cg = li / 16u;
+    // weight loader: values 16 lh .. 16 lh + 15 of row lr
     let lr = li >> 1u;
     let lh = li & 1u;
     let wrow = min(row0 + lr, params.m - 1u);
-    let lc = li >> 2u;
-    let lk = li & 3u;
-    var acc0 = vec4<f32>(0.0);
-    var acc1 = vec4<f32>(0.0);
-    var acc2 = vec4<f32>(0.0);
-    var acc3 = vec4<f32>(0.0);
+    // input loader: vec4s XV xq .. of column xc (zeros past n)
+    let xc = li / (8u / XV);
+    let xq = (li % (8u / XV)) * XV;
+    let xok = col0 + xc < params.n;
+
+    var a: Acc;
+    var b: Acc;
     let chunks = params.k / KC;
     for (var kc = 0u; kc < chunks; kc++) {
         let wv = dequant(wrow, kc, lh);
         for (var i = 0u; i < 4u; i++) {
-            for (var e = 0u; e < 4u; e++) {
-                let k = 16u * lh + 4u * i + e;
-                ws[k * (TM / 4u) + lr / 4u][lr % 4u] = S(wv[i][e]);
-            }
+            ws[lr * RS + 4u * lh + i] = vec4<S>(wv[i]);
         }
-        let xv = load_x(col0 + lc, kc * KC + 8u * lk);
-        for (var i = 0u; i < 2u; i++) {
-            for (var e = 0u; e < 4u; e++) {
-                let k = 8u * lk + 4u * i + e;
-                xs[k * (TN / 4u) + lc / 4u][lc % 4u] = S(xv[i][e]);
+        for (var i = 0u; i < XV; i++) {
+            var v = vec4<S>(0.0);
+            if (xok) {
+                v = load_x(col0 + xc, kc * KC + 4u * (xq + i));
             }
+            xs[xc * RS + xq + i] = v;
         }
         workgroupBarrier();
 #ifdef HALF
-        for (var k0 = 0u; k0 < KC; k0 += 8u) {
+        // two k4 steps (8 products per sum) in f16, then into the f32 sums
+        for (var k0 = 0u; k0 < KC / 4u; k0 += 2u) {
             var p0 = vec4<f16>(0.0h);
             var p1 = vec4<f16>(0.0h);
             var p2 = vec4<f16>(0.0h);
             var p3 = vec4<f16>(0.0h);
-            for (var k = k0; k < k0 + 8u; k++) {
-                let a = ws[k * (TM / 4u) + rg];
-                let b = xs[k * (TN / 4u) + cg];
-                p0 = fma(vec4<f16>(a.x), b, p0);
-                p1 = fma(vec4<f16>(a.y), b, p1);
-                p2 = fma(vec4<f16>(a.z), b, p2);
-                p3 = fma(vec4<f16>(a.w), b, p3);
+            var q0 = vec4<f16>(0.0h);
+            var q1 = vec4<f16>(0.0h);
+            var q2 = vec4<f16>(0.0h);
+            var q3 = vec4<f16>(0.0h);
+            for (var k4 = k0; k4 < k0 + 2u; k4++) {
+                let x0 = xs[cg * RS + k4];
+                let x1 = xs[(cg + 8u) * RS + k4];
+                let x2 = xs[(cg + 16u) * RS + k4];
+                let x3 = xs[(cg + 24u) * RS + k4];
+#ifdef TN64
+                let y0 = xs[(cg + 32u) * RS + k4];
+                let y1 = xs[(cg + 40u) * RS + k4];
+                let y2 = xs[(cg + 48u) * RS + k4];
+                let y3 = xs[(cg + 56u) * RS + k4];
+#endif
+                let w0 = ws[rg * RS + k4];
+                let w1 = ws[(rg + 16u) * RS + k4];
+                let w2 = ws[(rg + 32u) * RS + k4];
+                let w3 = ws[(rg + 48u) * RS + k4];
+                p0 += dots(w0, x0, x1, x2, x3);
+                p1 += dots(w1, x0, x1, x2, x3);
+                p2 += dots(w2, x0, x1, x2, x3);
+                p3 += dots(w3, x0, x1, x2, x3);
+#ifdef TN64
+                q0 += dots(w0, y0, y1, y2, y3);
+                q1 += dots(w1, y0, y1, y2, y3);
+                q2 += dots(w2, y0, y1, y2, y3);
+                q3 += dots(w3, y0, y1, y2, y3);
+#endif
             }
-            acc0 += vec4<f32>(p0);
-            acc1 += vec4<f32>(p1);
-            acc2 += vec4<f32>(p2);
-            acc3 += vec4<f32>(p3);
+            a.s0 += vec4<f32>(p0);
+            a.s1 += vec4<f32>(p1);
+            a.s2 += vec4<f32>(p2);
+            a.s3 += vec4<f32>(p3);
+#ifdef TN64
+            b.s0 += vec4<f32>(q0);
+            b.s1 += vec4<f32>(q1);
+            b.s2 += vec4<f32>(q2);
+            b.s3 += vec4<f32>(q3);
+#endif
         }
 #else
-        for (var k = 0u; k < KC; k++) {
-            let a = ws[k * (TM / 4u) + rg];
-            let b = xs[k * (TN / 4u) + cg];
-            acc0 += a.x * b;
-            acc1 += a.y * b;
-            acc2 += a.z * b;
-            acc3 += a.w * b;
+        for (var k4 = 0u; k4 < KC / 4u; k4++) {
+            let x0 = xs[cg * RS + k4];
+            let x1 = xs[(cg + 8u) * RS + k4];
+            let x2 = xs[(cg + 16u) * RS + k4];
+            let x3 = xs[(cg + 24u) * RS + k4];
+            a.s0 += dots(ws[rg * RS + k4], x0, x1, x2, x3);
+            a.s1 += dots(ws[(rg + 16u) * RS + k4], x0, x1, x2, x3);
+            a.s2 += dots(ws[(rg + 32u) * RS + k4], x0, x1, x2, x3);
+            a.s3 += dots(ws[(rg + 48u) * RS + k4], x0, x1, x2, x3);
         }
 #endif
         workgroupBarrier();
     }
-    let r = row0 + 4u * rg;
+    let r = row0 + rg;
     for (var j = 0u; j < 4u; j++) {
-        let c = col0 + 4u * cg + j;
-        if (c < params.n) {
-            let o = params.offset_dst + c * params.dst_stride + r;
-            if (r < params.m) {
-                dst[o] = acc0[j];
-            }
-            if (r + 1u < params.m) {
-                dst[o + 1u] = acc1[j];
-            }
-            if (r + 2u < params.m) {
-                dst[o + 2u] = acc2[j];
-            }
-            if (r + 3u < params.m) {
-                dst[o + 3u] = acc3[j];
-            }
-        }
+        store(col0 + cg + 8u * j, j, r, a.s0, a.s1, a.s2, a.s3);
+#ifdef TN64
+        store(col0 + 32u + cg + 8u * j, j, r, b.s0, b.s1, b.s2, b.s3);
+#endif
     }
 }
