@@ -2,10 +2,12 @@
 // (.native/ref/gen.jsonl, written by engine/test/ref.test.ts), compared token by token.
 //   ?mobile=1     default WebGPU limits, no optional features
 //   ?fallback=1   software adapter (SwiftShader)
-//   ?dp4a=0|1     force the matmul path
+//   ?path=f32|f16|half|dp4a   force the matmul path (?dp4a=0|1: f32 / dp4a)
+//   ?tune=0       skip measuring the matmul kernels (use the built-in rule)
 //   ?mode=parallel|sequential   all prompts at once (default) or one after another
 //   ?slots=8&maxBatch=64&rep=1 (repeat the whole set; timings use the last repetition)
 import { Engine } from '../engine';
+import type { Path } from '../kernels/matvec';
 
 type Ref = { ids: number[]; gen: { id: number; top: [number, number][] }[] };
 const q = new URLSearchParams(location.search);
@@ -22,9 +24,10 @@ async function main() {
   const file = await (await fetch('/model.gguf')).blob();
   const tFetch = performance.now() - t0;
   const dp4a = q.has('dp4a') ? q.get('dp4a') === '1' : undefined;
-  const engine = await Engine.create(file, { device, dp4a, slots: +(q.get('slots') ?? 8), maxBatch: +(q.get('maxBatch') ?? 64), chain: q.has('chain') ? +q.get('chain')! : undefined, depth: q.has('depth') ? +q.get('depth')! : undefined });
+  const path = (q.get('path') ?? undefined) as Path | undefined;
+  const engine = await Engine.create(file, { device, dp4a, path, tuning: q.get('tune') === '0' ? false : undefined, slots: +(q.get('slots') ?? 8), maxBatch: +(q.get('maxBatch') ?? 64), chain: q.has('chain') ? +q.get('chain')! : undefined, depth: q.has('depth') ? +q.get('depth')! : undefined });
   const tLoad = performance.now() - t0 - tFetch;
-  log(`model fetched in ${tFetch.toFixed(0)} ms, engine ready in ${tLoad.toFixed(0)} ms; chain=${engine.chain} dp4a=${engine.dp4a} readback=${engine.readbackMs.toFixed(1)}ms adapter=${adapter.info.vendor} ${adapter.info.architecture}`);
+  log(`model fetched in ${tFetch.toFixed(0)} ms, engine ready in ${tLoad.toFixed(0)} ms; chain=${engine.chain} path=${engine.path} readback=${engine.readbackMs.toFixed(1)}ms adapter=${adapter.info.vendor} ${adapter.info.architecture}`);
 
   const refs: Ref[] = (await (await fetch('/native/ref/gen.jsonl')).text())
     .trim()
@@ -73,7 +76,7 @@ async function main() {
   const timing = { ms: +ms.toFixed(0), steps, msPerStep: +(ms / steps).toFixed(2), generated, tokPerSec: +((generated / ms) * 1000).toFixed(1) };
   log(`${q.get('mode') ?? 'parallel'}: ${JSON.stringify(timing)}${gpuError ? ` GPU ERROR ${gpuError}` : ''}`);
   const byN = Object.fromEntries([...engine.stats.byN].sort((a, b) => a[0] - b[0]).map(([n, b]) => [n, { steps: b.steps, encodeMs: +(b.encodeMs / b.steps).toFixed(2), waitMs: +(b.waitMs / b.steps).toFixed(2) }]));
-  (window as any).__result = { chain: engine.chain, depth: engine.depth, readbackMs: engine.readbackMs, byN, ok: cases.every((c) => c.ok) && !gpuError, gpuError, dp4a: engine.dp4a, tLoad, timing, cases };
+  (window as any).__result = { tuning: engine.tuning, chain: engine.chain, depth: engine.depth, readbackMs: engine.readbackMs, byN, ok: cases.every((c) => c.ok) && !gpuError, gpuError, path: engine.path, tLoad, timing, cases };
 }
 
 main().catch((e) => {

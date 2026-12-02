@@ -11,7 +11,7 @@ import { Argmax } from './kernels/argmax';
 import { Attention, KvWrite } from './kernels/attention';
 import { Uniforms } from './kernels/common';
 import { GetRowsQ4K } from './kernels/get_rows_q4k';
-import { MatVec, type Weight } from './kernels/matvec';
+import { MatVec, type Path, type Tuning, type Weight } from './kernels/matvec';
 import { Readback } from './kernels/readback';
 import { RmsNorm } from './kernels/rms_norm';
 import { ROPE_FULL, ROPE_WINDOW, RopeNeox } from './kernels/rope_neox';
@@ -23,7 +23,13 @@ export type EngineOptions = {
   slots?: number; // sequences decoded together (default 8)
   ctx?: number; // max positions per sequence (default 4096)
   maxBatch?: number; // tokens per step (default 64)
-  dp4a?: boolean; // int8 matmul path (default: when the WGSL feature exists)
+  // How matmuls read their input (see Path in kernels/matvec.ts). Default: dp4a where the WGSL
+  // feature exists, else f32, unless tuning finds another path clearly faster on this device.
+  path?: Path;
+  dp4a?: boolean; // older spelling: true = path 'dp4a', false = 'f32'
+  // Matmul kernel choices for this device: a previous run's `engine.tuning` (callers cache it),
+  // false for the built-in rule, or undefined to measure them now (MatVec.tune, a few seconds).
+  tuning?: Tuning | false;
   // Steps per submit: after the first step (prompt and/or decode tokens), every sequence that got
   // logits keeps generating on the GPU, each step's argmax feeding the next step's embedding
   // lookup. Default 4, or 16 where reading results back is slow (Firefox: ~100ms per readback).
@@ -59,10 +65,14 @@ export class Engine {
   readonly slots: number;
   readonly ctx: number;
   readonly maxBatch: number;
-  readonly dp4a: boolean;
+  readonly path: Path;
+  get dp4a() {
+    return this.path === 'dp4a';
+  }
   readonly chain: number;
   readonly depth: number;
   readonly readbackMs: number; // measured latency of one readback
+  readonly tuning: Tuning | null; // matmul kernel choices (null: the built-in rule)
   readonly tokenizer: Tokenizer;
   readonly window: number; // ring rows of window layers: 2048 + maxBatch (a chunk must not overwrite keys it still reads)
   stats = { steps: 0, tokens: 0, generated: 0, encodeMs: 0, waitMs: 0, byN: new Map<number, { steps: number; encodeMs: number; waitMs: number }>() };
@@ -96,19 +106,20 @@ export class Engine {
   private btok: GPUBuffer; // u32 [B]
   private bpos: GPUBuffer; // u32 [chain][B]
   private bmeta: GPUBuffer; // u32 [chain][B][2] (slot, pos)
-  private bq8: GPUBuffer | null;
+  private bscratch: GPUBuffer | null; // matmul input converted for the path (f16 / q8_1)
   private kv: { k: GPUBuffer; v: GPUBuffer; rows: number; ring: number; window: number }[];
 
   private constructor(
     private device: GPUDevice,
     private model: Model,
     private readbacks: Readback[], // one per submit in flight
-    o: Required<Omit<EngineOptions, 'device' | 'onProgress'>> & { readbackMs: number },
+    o: Required<Omit<EngineOptions, 'device' | 'onProgress' | 'tuning' | 'dp4a'>> & { readbackMs: number; tuning: Tuning | null; sgMin: number },
   ) {
+    this.tuning = o.tuning;
     this.slots = o.slots;
     this.ctx = o.ctx;
     this.maxBatch = o.maxBatch;
-    this.dp4a = o.dp4a;
+    this.path = o.path;
     this.chain = o.chain;
     this.depth = o.depth;
     this.readbackMs = o.readbackMs;
@@ -126,7 +137,7 @@ export class Engine {
     const perLayerGroup = 4 * (1 + layerChunks); // 4 matrices per layer
     const mvSlots =
       HP.layers * perLayerGroup * (groups(B) + (C - 1) * groups(o.slots)) + C * groups(o.slots) * (1 + model.output.chunks.length);
-    this.mv = new MatVec(device, o.dp4a, mvSlots + 64);
+    this.mv = new MatVec(device, o.path, mvSlots + 64, o.tuning, o.sgMin);
     this.norm = new RmsNorm(device, Math.max(256, C * 40));
     this.addNorm = new AddRmsNorm(device, Math.max(256, C * 40));
     this.rope = new RopeNeox(device, Math.max(256, C * 20));
@@ -148,8 +159,8 @@ export class Engine {
     this.btok = f32(device, 'tokens', B);
     this.bpos = f32(device, 'pos', C * B);
     this.bmeta = f32(device, 'meta', C * B * 2);
-    // q8_1 copy of one group of 8 input columns (the widest input is ffn_down's 6144)
-    this.bq8 = o.dp4a ? device.createBuffer({ label: 'q8', size: MatVec.q8Bytes(HP.ffn, 8), usage: GPUBufferUsage.STORAGE }) : null;
+    const scratch = MatVec.scratchBytes(o.path, HP.ffn, 8); // the widest input is ffn_down's 6144
+    this.bscratch = scratch ? device.createBuffer({ label: 'matmul input', size: scratch, usage: GPUBufferUsage.STORAGE }) : null;
     this.kv = Array.from({ length: HP.layers }, (_, l) => {
       const rows = isFull(l) ? o.ctx : this.window;
       const bytes = o.slots * rows * HP.headDim * 2;
@@ -172,8 +183,22 @@ export class Engine {
     const chain = opts.chain ?? (slow ? 16 : 4);
     const depth = opts.depth ?? (slow ? 3 : 2);
     const readbacks = [probe, ...Array.from({ length: depth - 1 }, () => new Readback(device, cap))];
-    const dp4a = opts.dp4a ?? navigator.gpu.wgslLanguageFeatures.has('packed_4x8_integer_dot_product');
-    return new Engine(device, model, readbacks, { slots, ctx: opts.ctx ?? 4096, maxBatch: opts.maxBatch ?? 64, dp4a, chain, depth, readbackMs });
+    // the paths this device can run, the default first
+    const paths: Path[] = navigator.gpu.wgslLanguageFeatures.has('packed_4x8_integer_dot_product') ? ['dp4a', 'f32', 'f16'] : ['f32', 'f16'];
+    if (device.features.has('shader-f16')) paths.push('half');
+    // subgroup kernels need the feature and the smallest subgroup size the device may use
+    const sgMin = device.features.has('subgroups') ? ((device as any).adapterInfo?.subgroupMinSize ?? 0) : 0;
+    const forced = opts.path ?? (opts.dp4a === undefined ? undefined : opts.dp4a ? 'dp4a' : 'f32');
+    if (forced && !paths.includes(forced)) throw new Error(`matmul path ${forced} is not available on this device`);
+    // a saved tuning only counts if its path still runs here (and is the forced one, if any)
+    let tuning = opts.tuning && paths.includes(opts.tuning.path) && (!forced || opts.tuning.path === forced) ? opts.tuning : null;
+    if (opts.tuning !== false && !tuning) {
+      // every matrix, in forward-pass order
+      const weights = [...model.layers.flatMap((l) => [l.qkv, l.attnOut, l.up, l.down]), model.output];
+      tuning = await MatVec.tune(device, weights, forced ? [forced] : paths, sgMin);
+    }
+    const path = forced ?? tuning?.path ?? paths[0];
+    return new Engine(device, model, readbacks, { slots, ctx: opts.ctx ?? 4096, maxBatch: opts.maxBatch ?? 64, path, chain, depth, readbackMs, tuning, sgMin });
   }
 
   // Median time from submit to values for a trivial readback (Chrome ~3ms, Firefox ~100ms).
@@ -193,11 +218,14 @@ export class Engine {
   }
 
   // Default limits are enough (phones); ask for more binding size where the adapter has it so the
-  // 135 MB output matrix is bound in one piece.
+  // 135 MB output matrix is bound in one piece, and for shader-f16 / subgroups where they exist.
   static async requestDevice(): Promise<GPUDevice> {
     const adapter = await navigator.gpu?.requestAdapter();
     if (!adapter) throw new Error('WebGPU adapter not available');
+    // f16 math and subgroups are optional: the matmul tuner tries them where they exist
+    const requiredFeatures = (['shader-f16', 'subgroups'] as GPUFeatureName[]).filter((f) => adapter.features.has(f));
     return adapter.requestDevice({
+      requiredFeatures,
       requiredLimits: {
         maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, 1 << 30),
         maxBufferSize: Math.min(adapter.limits.maxBufferSize, 1 << 30),
@@ -410,13 +438,7 @@ export class Engine {
   // out[c][0..w.n) = W · in[c] for the n token rows of `input` (row stride k), 8 columns at a time.
   private matmul(pass: GPUComputePassEncoder, w: Weight, input: GPUBuffer, k: number, n: number, out: GPUBuffer) {
     for (let c0 = 0; c0 < n; c0 += 8) {
-      const cols = Math.min(8, n - c0);
-      if (this.bq8) {
-        this.mv.encodeQuantize(pass, { buffer: input, offset: c0 * k, stride: k }, k, cols, this.bq8);
-        this.mv.encode(pass, w, { q8: this.bq8, offset: 0 }, cols, { buffer: out, offset: c0 * w.n });
-      } else {
-        this.mv.encode(pass, w, { buffer: input, offset: c0 * k, stride: k }, cols, { buffer: out, offset: c0 * w.n });
-      }
+      this.mv.matmul(pass, w, { buffer: input, offset: c0 * k, stride: k }, Math.min(8, n - c0), { buffer: out, offset: c0 * w.n }, this.bscratch);
     }
   }
 }

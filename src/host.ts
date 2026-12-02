@@ -3,6 +3,7 @@
 // document in Chrome and in the background page in Firefox, behind host-messages.ts; the web
 // page (web.ts) runs it in the page itself. startHost() begins loading the model.
 import { Engine } from '../engine/engine';
+import type { Tuning } from '../engine/kernels/matvec';
 import { prompt, validLang, type Req } from './prompt';
 import { Sha256 } from './sha256';
 
@@ -111,6 +112,25 @@ async function warmUp(e: Engine) {
   }
 }
 
+// The engine measures its matmul kernels on this GPU the first time (a few seconds; the built-in
+// choices were tuned on an RTX 5090 and can be far off elsewhere, e.g. on Apple GPUs). The result
+// is kept per GPU and browser version; bump the first element when the matmul kernel changes.
+const TUNING_KEY = 'matvec-tuning';
+const tuningId = (a: GPUAdapter) => JSON.stringify([2, a.info.vendor, a.info.architecture, a.info.device, a.info.description, navigator.userAgent]);
+function savedTuning(id: string): Tuning | undefined {
+  try {
+    const c = JSON.parse(localStorage.getItem(TUNING_KEY) ?? 'null');
+    return c?.id === id && c.tuning?.pick ? c.tuning : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function saveTuning(id: string, tuning: Tuning | null) {
+  try {
+    if (tuning) localStorage.setItem(TUNING_KEY, JSON.stringify({ id, tuning }));
+  } catch {}
+}
+
 // Whether the model is already downloaded (the web page asks before it downloads 573 MB).
 export async function isCached() {
   const dir = await navigator.storage.getDirectory();
@@ -204,7 +224,9 @@ async function load() {
     const gpuApi = (navigator as any).gpu;
     const adapter = await gpuApi?.requestAdapter().catch(() => null);
     if (!adapter) throw Object.assign(new Error('webgpu'), { why: !gpuApi ? 'noApi' : 'noAdapter' });
-    const e = await Engine.create(model, { slots: SLOTS });
+    const id = tuningId(adapter);
+    const e = await Engine.create(model, { slots: SLOTS, tuning: savedTuning(id) });
+    saveTuning(id, e.tuning);
     await warmUp(e);
     engine = e;
     status = { phase: 'ready' };
