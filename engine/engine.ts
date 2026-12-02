@@ -229,7 +229,9 @@ export class Engine {
     if (forced && !paths.includes(forced)) throw new Error(`matmul path ${forced} is not available on this device`);
     // a saved tuning only counts if its path still runs here (and is the forced one, if any)
     let tuning = opts.tuning && paths.includes(opts.tuning.path) && (!forced || opts.tuning.path === forced) ? opts.tuning : null;
-    if (opts.tuning !== false && !tuning) {
+    // Tuning times kernels by wall clock; where results take ~100ms to come back (Firefox) the
+    // timings mean nothing and tuning takes minutes, so the defaults are used there.
+    if (opts.tuning !== false && !tuning && readbackMs < 30) {
       // every matrix, in forward-pass order
       const weights = [...model.layers.flatMap((l) => [l.qkv, l.attnOut, l.up, l.down]), model.output];
       tuning = await MatVec.tune(device, weights, forced ? [forced] : paths, sgMin, hasF16);

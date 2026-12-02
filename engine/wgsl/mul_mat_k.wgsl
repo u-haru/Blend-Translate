@@ -21,6 +21,19 @@
 #ifdef HALF
 enable f16;
 alias S = f16;
+// Two halves packed in a u32 (low first). Firefox's WGSL compiler (naga) gets bitcasts to f16
+// vectors wrong (wrong type, or wrong values), so there (NAGA) they go through f32.
+fn h2(u: u32) -> vec2<f16> {
+#ifdef NAGA
+    return vec2<f16>(unpack2x16float(u));
+#else
+    return bitcast<vec2<f16>>(u);
+#endif
+}
+fn h4u(v: vec2<u32>) -> vec4<f16> {
+    return vec4<f16>(h2(v.x), h2(v.y));
+}
+
 #else
 alias S = f32;
 #endif
@@ -144,7 +157,7 @@ fn load_x(c: u32, k: u32) -> vec4<S> {
 #ifdef F16
     let w = src1[at];
 #ifdef HALF
-    return bitcast<vec4<f16>>(w);
+    return h4u(w);
 #else
     return vec4<f32>(unpack2x16float(w.x), unpack2x16float(w.y));
 #endif

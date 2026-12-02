@@ -85,6 +85,21 @@ alias F = f32;
 #endif
 alias V4 = vec4<F>;
 
+#ifdef HALF
+// Two halves packed in a u32 (low first). Firefox's WGSL compiler (naga) gets bitcasts to f16
+// vectors wrong (wrong type, or wrong values), so there (NAGA) they go through f32.
+fn h2(u: u32) -> vec2<f16> {
+#ifdef NAGA
+    return vec2<f16>(unpack2x16float(u));
+#else
+    return bitcast<vec2<f16>>(u);
+#endif
+}
+fn h4u(v: vec2<u32>) -> vec4<f16> {
+    return vec4<f16>(h2(v.x), h2(v.y));
+}
+#endif
+
 const WG: u32 = 64u;
 #ifdef ROWS4
 const ROWS: u32 = 4u;
@@ -207,7 +222,7 @@ fn ldx(i: u32) -> V4 {
 #ifdef F16
     let h = src1h[i];
 #ifdef HALF
-    return bitcast<vec4<f16>>(h);
+    return h4u(h);
 #else
     return vec4<f32>(unpack2x16float(h.x), unpack2x16float(h.y));
 #endif
@@ -253,8 +268,8 @@ fn dot8(w: V4, x: X8) -> S8 {
 // hold b < 1024 gives exactly 1024 + b. `lo` has the even bytes' values in bits 0..9 and 16..25,
 // `hi` the odd ones'; the result is (b0, b1, b2, b3) - off, exact.
 fn h4(lo: u32, hi: u32, off: f16) -> vec4<f16> {
-    let a = bitcast<vec2<f16>>(lo | 0x64006400u);
-    let b = bitcast<vec2<f16>>(hi | 0x64006400u);
+    let a = h2(lo | 0x64006400u);
+    let b = h2(hi | 0x64006400u);
     return vec4<f16>(a.x, b.x, a.y, b.y) - vec4<f16>(1024.0h + off);
 }
 #endif

@@ -79,6 +79,18 @@ const NEG: f32 = -3.0e38; // "minus infinity"; masked scores are exactly NEG
 #ifdef HALF
 // [head][16] x 8 f16 (dims 8c..8c+7, pairs packed as in a K row), times scale; then p.v partials
 // (f32 bits)
+// Two halves packed in a u32 (low first). Firefox's WGSL compiler (naga) gets bitcasts to f16
+// vectors wrong (wrong type, or wrong values), so there (NAGA) they go through f32.
+fn h2(u: u32) -> vec2<f16> {
+#ifdef NAGA
+    return vec2<f16>(unpack2x16float(u));
+#else
+    return bitcast<vec2<f16>>(u);
+#endif
+}
+fn h4u(v: vec2<u32>) -> vec4<f16> {
+    return vec4<f16>(h2(v.x), h2(v.y));
+}
 var<workgroup> q_sh: array<vec4<u32>, 512>;
 fn qget(i: u32) -> vec4<f32> {
     return bitcast<vec4<f32>>(q_sh[i]);
@@ -108,8 +120,7 @@ fn qk(h: u32, j: u32) -> f32 {
         let w = kt[j * 16u + (c ^ j)];
 #ifdef HALF
         let q = q_sh[h * 16u + c];
-        acc += f32(dot(bitcast<vec4<f16>>(q.xy), bitcast<vec4<f16>>(w.xy))) +
-               f32(dot(bitcast<vec4<f16>>(q.zw), bitcast<vec4<f16>>(w.zw)));
+        acc += f32(dot(h4u(q.xy), h4u(w.xy))) + f32(dot(h4u(q.zw), h4u(w.zw)));
 #else
         let o = h * 32u + 2u * c;
         acc += dot(q_sh[o], vec4<f32>(unpack2x16float(w.x), unpack2x16float(w.y))) +
