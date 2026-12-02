@@ -141,8 +141,12 @@ EOS/EOT/EOM or max_tokens.
   `maxStorageBuffersPerShaderStage` 8). The WGSL language feature
   `packed_4x8_integer_dot_product` is allowed (available in Chrome everywhere, incl. SwiftShader).
   `shader-f16` and `subgroups` are requested where the adapter has them and used only by optional
-  matvec variants (f16 math, subgroup reductions) that the tuner picks when they are faster; every
-  device keeps a core-only path.
+  variants; every device keeps a core-only path. With `shader-f16`: the matvec's f16 math (with
+  the 0x6400 exponent trick to turn quant values into halves), q·k in f16 in attention, and, on
+  the f16 matmul paths, f16 activations for the matmul inputs (rms_norm / add_rms_norm / swiglu /
+  attention write them directly, so no pack pass runs). With `subgroups` (once the tuner has
+  checked that a row's consecutive invocations share a subgroup): matvec row sums, the norms' row
+  sums (subgroups of at most 32) and attention's per-head tile max.
 - Storage bindings are `read_write` even when only read (a buffer may be bound twice in one
   dispatch at different ranges; WebGPU forbids read-only + writable bindings of one buffer).
 - Activations are f32, token-major: a batch of n tokens of width d is `n * d` floats, token t at

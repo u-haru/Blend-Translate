@@ -12,10 +12,11 @@ import { BindGroups, grid, pipeline, preprocess, Uniforms } from './common';
 
 // ---- shared helper ------------------------------------------------------------------------------
 
-// A range of a buffer as a kernel touches it, in 4-byte elements.
-export type Slice = { buffer: GPUBuffer; offset: number; size: number };
+// A range of a buffer as a kernel touches it, in 4-byte elements, or in f16 elements when `half`
+// (the array is then declared array<f16>, which needs shader-f16; only for buffers bound whole).
+export type Slice = { buffer: GPUBuffer; offset: number; size: number; half?: boolean };
 
-type Bound = { sig: string; base: Record<string, number>; entries: GPUBufferBinding[]; defs: Record<string, string> };
+type Bound = { sig: string; base: Record<string, number>; entries: GPUBufferBinding[]; defs: Record<string, string>; half: Set<number> };
 
 // Element-wise kernels bind every buffer as `array<u32>` (f32 data via bitcast) and name their
 // arrays BUF_<X> in WGSL. Logical arrays that live in the same GPUBuffer share one binding (the
@@ -60,8 +61,13 @@ export class Kernel {
       which[name] = k;
     }
     const base: Record<string, number> = {};
+    const half = new Set<number>();
     const entries: GPUBufferBinding[] = bufs.map((buffer, k) => {
       const names = Object.keys(which).filter((n) => which[n] === k);
+      const h = names.filter((n) => arrays[n].half).length;
+      if (h && h < names.length) throw new Error(`${this.label}: ${names.join('+')} share a buffer but not a type`);
+      if (h) half.add(k);
+      if (h && buffer.size > L.maxStorageBufferBindingSize) throw new Error(`${this.label}: f16 arrays must fit one binding`);
       if (buffer.size <= L.maxStorageBufferBindingSize) {
         for (const n of names) base[n] = arrays[n].offset;
         return { buffer };
@@ -76,7 +82,7 @@ export class Kernel {
     });
     const defs: Record<string, string> = {};
     for (const [n, k] of Object.entries(which)) defs[n] = `b${k}`;
-    return { sig: Object.values(which).join(','), base, entries, defs };
+    return { sig: Object.values(which).join(',') + (half.size ? `|h${[...half].join(',')}` : ''), base, entries, defs, half };
   }
 
   run(pass: GPUComputePassEncoder, b: Bound, slot: number, workgroups: number, defs: Record<string, string | number | true> = {}) {
@@ -84,11 +90,12 @@ export class Kernel {
     const key = `${b.sig}|${JSON.stringify(defs)}`;
     let v = this.variants.get(key);
     if (!v) {
-      const code = preprocess(this.src, { ...defs, ...b.defs }).replace(/\/\/.*$/gm, '');
+      let code = preprocess(this.src, { ...defs, ...b.defs }).replace(/\/\/.*$/gm, '');
       // declare only the buffers this variant uses ('auto' layouts drop unused bindings)
       const used = b.entries.map((_, k) => k).filter((k) => new RegExp(`\\bb${k}\\b`).test(code));
       let decl = '@group(0) @binding(0) var<uniform> P: Params;\n';
-      used.forEach((k, j) => (decl += `@group(0) @binding(${j + 1}) var<storage, read_write> b${k}: array<u32>;\n`));
+      used.forEach((k, j) => (decl += `@group(0) @binding(${j + 1}) var<storage, read_write> b${k}: array<${b.half.has(k) ? 'f16' : 'u32'}>;\n`));
+      if (used.some((k) => b.half.has(k)) && !/^\s*enable f16;/m.test(code)) code = 'enable f16;\n' + code;
       const pipe = pipeline(this.device, code + '\n' + decl, `${this.label} ${key}`);
       v = { pipe, groups: new BindGroups(this.device, pipe.getBindGroupLayout(0)), used };
       this.variants.set(key, v);
@@ -113,16 +120,19 @@ export function rowShape(dim: number) {
 // ---- rms_norm -----------------------------------------------------------------------------------
 
 // Rows of a token-major activation buffer: element (t, h, i) at offset + t * tokenStride + h * headStride + i.
-export type Rows = { buffer: GPUBuffer; offset?: number; tokenStride: number; headStride?: number };
+// half: the buffer holds f16 (offsets and strides in halves); only for `out`.
+export type Rows = { buffer: GPUBuffer; offset?: number; tokenStride: number; headStride?: number; half?: boolean };
 
 export function rowsSlice(r: Rows, n: number, heads: number, dim: number): Slice {
   const off = r.offset ?? 0;
-  return { buffer: r.buffer, offset: off, size: (n - 1) * r.tokenStride + (heads - 1) * (r.headStride ?? dim) + dim };
+  return { buffer: r.buffer, offset: off, size: (n - 1) * r.tokenStride + (heads - 1) * (r.headStride ?? dim) + dim, half: r.half };
 }
 
 export class RmsNorm {
   private k: Kernel;
-  constructor(device: GPUDevice, slots = 256) {
+  // subgroups: row sums by subgroupAdd (the device's subgroups must be <= 32 invocations and made
+  // of consecutive ones)
+  constructor(device: GPUDevice, slots = 256, private subgroups = false) {
     this.k = new Kernel(device, src, 'rms_norm', slots);
   }
 
@@ -149,6 +159,8 @@ export class RmsNorm {
       ['u32', 'u32', 'f32'],
     );
     const { rowsPerWg, defs } = rowShape(a.dim);
+    if (out.half) defs.OUT_F16 = true;
+    if (this.subgroups) defs.SUBGROUPS = true;
     this.k.run(pass, b, s, Math.ceil(rows / rowsPerWg), defs);
   }
 }

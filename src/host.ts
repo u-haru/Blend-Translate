@@ -116,7 +116,7 @@ async function warmUp(e: Engine) {
 // choices were tuned on an RTX 5090 and can be far off elsewhere, e.g. on Apple GPUs). The result
 // is kept per GPU and browser version; bump the first element when the matmul kernel changes.
 const TUNING_KEY = 'matvec-tuning';
-const tuningId = (a: GPUAdapter) => JSON.stringify([2, a.info.vendor, a.info.architecture, a.info.device, a.info.description, navigator.userAgent]);
+const tuningId = (a: GPUAdapter) => JSON.stringify([3, a.info.vendor, a.info.architecture, a.info.device, a.info.description, navigator.userAgent]);
 function savedTuning(id: string): Tuning | undefined {
   try {
     const c = JSON.parse(localStorage.getItem(TUNING_KEY) ?? 'null');

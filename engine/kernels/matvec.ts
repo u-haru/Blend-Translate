@@ -40,8 +40,21 @@ type Src = { buffer: GPUBuffer; offset: number; stride: number };
 
 // Kernel choices measured on this device (MatVec.tune): the path, and [lanes, rows, subgroups 0/1]
 // per weight shape, path and kernel width where they beat the built-in rule.
-export type Tuning = { path: Path; pick: Record<string, [number, number, number]> };
+// sg: subgroup kernels give the same results here (a row's consecutive lanes share a subgroup).
+export type Tuning = { path: Path; pick: Record<string, [number, number, number]>; sg?: boolean };
 type Cfg = { lanes: number; rows: number; sg: boolean };
+
+// IEEE half bits of v (round to nearest even; tiny values flush to 0, which is fine for test data).
+function f16bits(v: number) {
+  const f = new Float32Array([v]), u = new Uint32Array(f.buffer)[0];
+  const sign = (u >>> 16) & 0x8000, e = ((u >>> 23) & 0xff) - 112, m = u & 0x7fffff;
+  if (e <= 0) return sign;
+  if (e >= 31) return sign | 0x7c00;
+  let h = (e << 10) | (m >>> 13);
+  const rest = m & 0x1fff;
+  if (rest > 0x1000 || (rest === 0x1000 && h & 1)) h++;
+  return sign | h;
+}
 
 // Pipelines are shared by every MatVec on a device (the tuner compiles them, the engine reuses them).
 type Pipe = { pipe: GPUComputePipeline; groups: BindGroups };
@@ -54,13 +67,15 @@ export class MatVec {
   private slot = 0;
 
   // sgMin: the device's smallest subgroup size, 0 without the subgroups feature (the SUBGROUPS
-  // variant needs LANES <= it)
-  constructor(private device: GPUDevice, readonly path: Path, uniformSlots = 512, private tuning: Tuning | null = null, readonly sgMin = 0) {
+  // variant needs LANES <= it). direct: on the f16 paths, the input already is f16 (the kernels
+  // producing it write f16, see Engine), so there is no pack pass.
+  constructor(private device: GPUDevice, readonly path: Path, uniformSlots = 512, private tuning: Tuning | null = null, readonly sgMin = 0, readonly direct = false) {
+    if (direct && path !== 'f16' && path !== 'half') throw new Error(`matvec: direct input is f16 only (path ${path})`);
     let pipes = pipeCache.get(device);
     if (!pipes) pipeCache.set(device, (pipes = new Map()));
     this.pipes = pipes;
     this.uniforms = new Uniforms(device, uniformSlots, 'matvec params');
-    const src = path === 'dp4a' ? quantSrc : path === 'f32' ? null : packSrc;
+    const src = path === 'dp4a' ? quantSrc : path === 'f32' || direct ? null : packSrc;
     if (src) {
       const key = `prep/${path === 'dp4a' ? 'q8' : 'f16'}`;
       this.prep = pipes.get(key) ?? null;
@@ -82,8 +97,8 @@ export class MatVec {
   }
 
   // out[c][row] (f32, at out offset floats + c * w.n) = W · input column c, for c < cols (1..8).
-  // The input is f32 [cols][k] at (buffer, offset floats, stride floats); paths other than f32
-  // first convert it into `scratch` (MatVec.scratchBytes(path, k, 8) bytes).
+  // The input is [cols][k] at (buffer, offset, stride), in f32 values (or f16 ones when direct);
+  // paths other than f32 first convert it into `scratch` (MatVec.scratchBytes(path, k, 8) bytes).
   matmul(pass: GPUComputePassEncoder, w: Weight, input: Src, cols: number, out: { buffer: GPUBuffer; offset: number }, scratch: GPUBuffer | null, cfg?: Cfg) {
     const path = this.path, k = w.k;
     if (this.prep) {
@@ -99,14 +114,14 @@ export class MatVec {
     const c = cfg ?? this.config(w, width, cols);
     const { pipe, groups } = this.get(w.type, width, c);
     pass.setPipeline(pipe);
-    const f32 = path === 'f32';
+    const asIs = path === 'f32' || this.direct; // the kernel reads `input` itself
     for (const ch of w.chunks) {
       const s = this.slot++;
       // offset_src0 (blocks), offset_src1 (floats), offset_dst (floats), m (rows of this chunk), n, k,
       // stride_01 (blocks), stride_11, -, -, -, dst column stride (floats; the full N, so chunks
       // land side by side), ...
-      this.uniforms.set(s, [0, f32 ? input.offset : 0, out.offset + ch.row0, ch.rows, cols, k, k / 256, f32 ? input.stride : 0, 0, 0, 0, w.n, 1, 1, 1, 1]);
-      const src1: GPUBufferBinding = f32 ? { buffer: input.buffer } : { buffer: scratch!, offset: 0, size: MatVec.scratchBytes(path, k, cols) };
+      this.uniforms.set(s, [0, asIs ? input.offset : 0, out.offset + ch.row0, ch.rows, cols, k, k / 256, asIs ? input.stride : k, 0, 0, 0, w.n, 1, 1, 1, 1]);
+      const src1: GPUBufferBinding = asIs ? { buffer: input.buffer } : { buffer: scratch!, offset: 0, size: MatVec.scratchBytes(path, k, cols) };
       pass.setBindGroup(0, groups.get([{ buffer: w.buffer, offset: ch.offset, size: ch.size }, src1, { buffer: out.buffer }, this.uniforms.binding(s, 64)]));
       const [x, y] = grid(this.device, Math.ceil(ch.rows / ((64 / c.lanes) * c.rows)));
       pass.dispatchWorkgroups(x, y);
@@ -138,8 +153,8 @@ export class MatVec {
   // path, over the matrices of that shape: another choice replaces the built-in one only when it is
   // clearly faster and still is when timed again, so timing noise can't make things worse. The
   // built-in rule was tuned on an RTX 5090; other GPUs (Apple's especially) can prefer other shapes
-  // and paths.
-  static async tune(device: GPUDevice, weights: Weight[], paths: Path[], sgMin = 0): Promise<Tuning> {
+  // and paths. direct: the f16 paths will read f16 input as is (no pack pass), so they are timed so.
+  static async tune(device: GPUDevice, weights: Weight[], paths: Path[], sgMin = 0, direct = false): Promise<Tuning> {
     const WIDTHS = [1, 4, 8];
     const share: Record<number, number> = { 1: 1, 4: 1, 8: 4 }; // the engine mostly runs groups of 8
     const shapes = new Map<string, Weight[]>();
@@ -151,12 +166,17 @@ export class MatVec {
     const maxN = Math.max(...weights.map((w) => w.n));
     const x = device.createBuffer({ size: maxK * 8 * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     // smooth values (q8_1 rounds a block with an outlier coarsely, which is not what this checks)
-    device.queue.writeBuffer(x, 0, new Float32Array(maxK * 8).map((_, i) => Math.sin(i * 0.7) * 0.5));
+    const xs = new Float32Array(maxK * 8).map((_, i) => Math.sin(i * 0.7) * 0.5);
+    device.queue.writeBuffer(x, 0, xs);
+    // the same values as f16, for direct input
+    const xh = device.createBuffer({ size: maxK * 8 * 2, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(xh, 0, new Uint16Array(xs.length).map((_, i) => f16bits(xs[i])));
+    const isDirect = (p: Path) => direct && (p === 'f16' || p === 'half');
     const out = device.createBuffer({ size: maxN * 8 * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
     const scratch = device.createBuffer({ size: Math.max(16, ...paths.map((p) => MatVec.scratchBytes(p, maxK, 8))), usage: GPUBufferUsage.STORAGE });
     const pick: Tuning['pick'] = {};
     const SLOTS = 4096;
-    const mvs = new Map([...new Set<Path>(['f32', ...paths])].map((p) => [p, new MatVec(device, p, SLOTS, null, sgMin)]));
+    const mvs = new Map([...new Set<Path>(['f32', ...paths])].map((p) => [p, new MatVec(device, p, SLOTS, null, sgMin, isDirect(p))]));
     // `ws` once each, `rep` times over, with cfg(w) per matrix
     const encode = (p: Path, ws: Weight[], width: number, cfg: (w: Weight) => Cfg, rep: number) => {
       const mv = mvs.get(p)!;
@@ -164,7 +184,7 @@ export class MatVec {
       const enc = device.createCommandEncoder();
       const pass = enc.beginComputePass();
       for (let r = 0; r < rep; r++)
-        for (const w of ws) mv.matmul(pass, w, { buffer: x, offset: 0, stride: w.k }, width, { buffer: out, offset: 0 }, scratch, cfg(w));
+        for (const w of ws) mv.matmul(pass, w, { buffer: isDirect(p) ? xh : x, offset: 0, stride: w.k }, width, { buffer: out, offset: 0 }, scratch, cfg(w));
       pass.end();
       Uniforms.flushAll();
       return enc;
@@ -210,6 +230,7 @@ export class MatVec {
     const dflt = (p: Path, w: Weight, width: number) => mvs.get(p)!.config(w, width, width);
     const probe = weights[0]; // a check of each path's results on one matrix
     let path = paths[0];
+    let sg = false;
     try {
       if (paths.length > 1) {
         const ref = await result('f32', probe, 8, dflt('f32', probe, 8));
@@ -225,7 +246,7 @@ export class MatVec {
       }
       const mv = mvs.get(path)!;
       // subgroups only where they give the same results (a row's lanes must share a subgroup)
-      let sg = sgMin >= 4;
+      sg = sgMin >= 4;
       if (sg) {
         const d = dflt(path, probe, 8);
         sg = err(await result(path, probe, 8, { lanes: 4, rows: d.rows, sg: true }), await result(path, probe, 8, { lanes: 4, rows: d.rows, sg: false })) < 1e-5;
@@ -251,10 +272,10 @@ export class MatVec {
         }
       }
     } finally {
-      x.destroy(), out.destroy(), scratch.destroy();
+      x.destroy(), xh.destroy(), out.destroy(), scratch.destroy();
       for (const mv of mvs.values()) mv.uniforms.buffer.destroy();
     }
-    return { path, pick };
+    return { path, pick, sg };
   }
 
   private static pipeKey(type: QType, path: Path, width: number, c: Cfg) {

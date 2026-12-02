@@ -22,7 +22,8 @@
 // thread: none = 1, ROWS2 = 2, ROWS2 + ROWS4 = 4; LANES (threads sharing one row, divides 64).
 // Bindings and params match ggml-webgpu's mul_mat, so the same shader runs inside ggml.
 
-//   F16      src1 = activations packed to f16 (two per u32, pack_f16.wgsl): half the input reads,
+//   F16      src1 = activations as f16 (two per u32; from pack_f16.wgsl, or written as f16 by the
+//            kernel that produced them; offset_src1 / stride_11 in halves): half the input reads,
 //            core WGSL only (unpack2x16float). With HALF (needs shader-f16) the weights are also
 //            dequantized and multiplied in f16; the sums stay f32.
 //   SUBGROUPS  the LANES partial sums of a row are added with subgroup shuffles instead of
@@ -66,7 +67,7 @@ struct MulMatParams {
 @group(0) @binding(1) var<storage, read_write> src1q: array<u32>;
 #else
 #ifdef F16
-// 4 f16 values per element, column c at c * (k / 4)
+// 4 f16 values per element
 @group(0) @binding(1) var<storage, read_write> src1h: array<vec2<u32>>;
 #else
 @group(0) @binding(1) var<storage, read_write> src1: array<vec4<f32>>;
@@ -115,7 +116,7 @@ fn xbase(c: u32) -> u32 {
     return col * (params.k / 32u) * 9u;
 #else
 #ifdef F16
-    return col * (params.k / 4u);
+    return params.offset_src1 / 4u + col * (params.stride_11 / 4u); // in halves
 #else
     return params.offset_src1 / 4u + col * (params.stride_11 / 4u);
 #endif

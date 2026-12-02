@@ -1,7 +1,13 @@
 // Post-norm residual: x[t] += y[t] / sqrt(mean(y[t]^2) + eps) * w, for `rows` tokens of DIM.
-// NEXT: also h[t] = x_new[t] / sqrt(mean(x_new[t]^2) + eps) * w2 (the following pre-norm), fused.
+// NEXT: also h[t] = x_new[t] / sqrt(mean(x_new[t]^2) + eps) * w2 (the following pre-norm), fused;
+// with OUT_F16 h is array<f16> (offset and stride in halves).
 // DIM is a compile-time constant; TPR threads per row each hold PER = ceil(DIM / TPR) values in
 // registers. WG / TPR rows per workgroup. Bindings are appended by kernels/add_rms_norm.ts.
+
+// SUBGROUPS: row sums by subgroupAdd and one barrier (see rms_norm.wgsl).
+#ifdef SUBGROUPS
+enable subgroups;
+#endif
 
 struct Params {
     rows: u32,
@@ -19,7 +25,24 @@ struct Params {
 var<workgroup> red: array<f32, WG>;
 
 // Sum of v over the TPR threads of this row (all threads of the workgroup must call it).
-fn row_sum(li: u32, v: f32) -> f32 {
+#ifdef SUBGROUPS
+fn row_sum(li: u32, v: f32, sg_size: u32, sg_id: u32) -> f32 {
+    let ss = subgroupAdd(v);
+    if (sg_id == 0u) {
+        red[li / sg_size] = ss;
+    }
+    workgroupBarrier();
+    let per = TPR / sg_size;
+    let first = (li / TPR) * per;
+    var s = 0.0;
+    for (var k = 0u; k < per; k++) {
+        s += red[first + k];
+    }
+    workgroupBarrier();
+    return s;
+}
+#else
+fn row_sum(li: u32, v: f32, sg_size: u32, sg_id: u32) -> f32 {
     let lane = li % TPR;
     red[li] = v;
     workgroupBarrier();
@@ -33,11 +56,20 @@ fn row_sum(li: u32, v: f32) -> f32 {
     workgroupBarrier();
     return s;
 }
+#endif
 
 @compute @workgroup_size(WG)
 fn main(@builtin(local_invocation_index) li: u32,
+#ifdef SUBGROUPS
+        @builtin(subgroup_size) sg_size: u32,
+        @builtin(subgroup_invocation_id) sg_id: u32,
+#endif
         @builtin(workgroup_id) wid: vec3<u32>,
         @builtin(num_workgroups) nwg: vec3<u32>) {
+#ifndef SUBGROUPS
+    let sg_size = 0u;
+    let sg_id = 0u;
+#endif
     let lane = li % TPR;
     let r = (wid.y * nwg.x + wid.x) * (WG / TPR) + li / TPR;
     let ok = r < P.rows;
@@ -60,7 +92,7 @@ fn main(@builtin(local_invocation_index) li: u32,
             s += yv[j] * yv[j];
         }
     }
-    let scale = 1.0 / sqrt(row_sum(li, s) / f32(DIM) + P.eps);
+    let scale = 1.0 / sqrt(row_sum(li, s, sg_size, sg_id) / f32(DIM) + P.eps);
 
     var s2 = 0.0;
     for (var j = 0u; j < PER; j++) {
@@ -74,13 +106,17 @@ fn main(@builtin(local_invocation_index) li: u32,
         }
     }
 #ifdef NEXT
-    let scale2 = 1.0 / sqrt(row_sum(li, s2) / f32(DIM) + P.eps);
+    let scale2 = 1.0 / sqrt(row_sum(li, s2, sg_size, sg_id) / f32(DIM) + P.eps);
     if (ok) {
         let hb = P.h_off + t * P.h_s;
         for (var j = 0u; j < PER; j++) {
             let i = lane + j * TPR;
             if (i < DIM) {
+#ifdef OUT_F16
+                BUF_H[hb + i] = f16(clamp(xv[j] * scale2 * bitcast<f32>(BUF_W2[P.w2_off + i]), -65504.0, 65504.0));
+#else
                 BUF_H[hb + i] = bitcast<u32>(xv[j] * scale2 * bitcast<f32>(BUF_W2[P.w2_off + i]));
+#endif
             }
         }
     }

@@ -20,7 +20,12 @@ struct Params {
     _pad: u32,
 };
 
+// OUT_F16: dst as f16 (pairs packed in u32; offsets and strides in halves)
+#ifdef OUT_F16
+@group(0) @binding(0) var<storage, read_write> dst: array<u32>;
+#else
 @group(0) @binding(0) var<storage, read_write> dst: array<f32>;
+#endif
 @group(0) @binding(1) var<storage, read_write> part: array<vec2<f32>>;
 @group(0) @binding(2) var<storage, read_write> part_ml: array<vec2<f32>>;
 @group(0) @binding(3) var<uniform> P: Params;
@@ -92,7 +97,11 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nwg: vec3
         a += acc_sh[d] + acc_sh[d + 64u] + acc_sh[d + 128u];
         let o = t * P.out_stride + P.out_off + h * 128u + 2u * d;
         let inv = 1.0 / l_sh;
+#ifdef OUT_F16
+        dst[o / 2u] = pack2x16float(clamp(a * inv, vec2<f32>(-65504.0), vec2<f32>(65504.0)));
+#else
         dst[o] = a.x * inv;
         dst[o + 1u] = a.y * inv;
+#endif
     }
 }

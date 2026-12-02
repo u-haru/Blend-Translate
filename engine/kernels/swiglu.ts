@@ -16,15 +16,16 @@ export class SwiGlu {
 
   encode(
     pass: GPUComputePassEncoder,
-    a: { u: { buffer: GPUBuffer; offset?: number; stride?: number }; g: { buffer: GPUBuffer; offset?: number; stride?: number }; n: number; ff: number },
+    // g.half: g is f16 (offset and stride in halves)
+    a: { u: { buffer: GPUBuffer; offset?: number; stride?: number }; g: { buffer: GPUBuffer; offset?: number; stride?: number; half?: boolean }; n: number; ff: number },
   ) {
     if (a.n === 0) return;
     const us = a.u.stride ?? 2 * a.ff, gs = a.g.stride ?? a.ff;
     const b = this.k.bind({
       BUF_U: { buffer: a.u.buffer, offset: a.u.offset ?? 0, size: (a.n - 1) * us + 2 * a.ff },
-      BUF_G: { buffer: a.g.buffer, offset: a.g.offset ?? 0, size: (a.n - 1) * gs + a.ff },
+      BUF_G: { buffer: a.g.buffer, offset: a.g.offset ?? 0, size: (a.n - 1) * gs + a.ff, half: a.g.half },
     });
     const s = this.k.params([a.n * a.ff, a.ff, b.base.BUF_U, us, b.base.BUF_G, gs]);
-    this.k.run(pass, b, s, Math.ceil((a.n * a.ff) / 128));
+    this.k.run(pass, b, s, Math.ceil((a.n * a.ff) / 128), a.g.half ? { OUT_F16: true } : {});
   }
 }

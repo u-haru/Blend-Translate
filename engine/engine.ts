@@ -107,13 +107,16 @@ export class Engine {
   private bpos: GPUBuffer; // u32 [chain][B]
   private bmeta: GPUBuffer; // u32 [chain][B][2] (slot, pos)
   private bscratch: GPUBuffer | null; // matmul input converted for the path (f16 / q8_1)
+  // The matmul inputs bh, bhl, batt and bg hold f16 (the kernels writing them do it directly) when
+  // the path reads f16 and the device has shader-f16; then there is no pack pass before a matmul.
+  readonly f16Acts: boolean;
   private kv: { k: GPUBuffer; v: GPUBuffer; rows: number; ring: number; window: number }[];
 
   private constructor(
     private device: GPUDevice,
     private model: Model,
     private readbacks: Readback[], // one per submit in flight
-    o: Required<Omit<EngineOptions, 'device' | 'onProgress' | 'tuning' | 'dp4a'>> & { readbackMs: number; tuning: Tuning | null; sgMin: number },
+    o: Required<Omit<EngineOptions, 'device' | 'onProgress' | 'tuning' | 'dp4a'>> & { readbackMs: number; tuning: Tuning | null; sgMin: number; sgMax: number; f16Acts: boolean },
   ) {
     this.tuning = o.tuning;
     this.slots = o.slots;
@@ -137,15 +140,26 @@ export class Engine {
     const perLayerGroup = 4 * (1 + layerChunks); // 4 matrices per layer
     const mvSlots =
       HP.layers * perLayerGroup * (groups(B) + (C - 1) * groups(o.slots)) + C * groups(o.slots) * (1 + model.output.chunks.length);
-    this.mv = new MatVec(device, o.path, mvSlots + 64, o.tuning, o.sgMin);
-    this.norm = new RmsNorm(device, Math.max(256, C * 40));
-    this.addNorm = new AddRmsNorm(device, Math.max(256, C * 40));
+    this.f16Acts = o.f16Acts;
+    this.mv = new MatVec(device, o.path, mvSlots + 64, o.tuning, o.sgMin, o.f16Acts);
+    // row sums by subgroups: they must fit in the 32-thread rows (128-value heads) and, as the tuner
+    // checked, be made of consecutive invocations
+    const normSg = !!o.tuning?.sg && o.sgMin >= 4 && o.sgMax > 0 && o.sgMax <= 32;
+    this.norm = new RmsNorm(device, Math.max(256, C * 40), normSg);
+    this.addNorm = new AddRmsNorm(device, Math.max(256, C * 40), normSg);
     this.rope = new RopeNeox(device, Math.max(256, C * 20));
     this.swiglu = new SwiGlu(device, Math.max(64, C * 20));
     this.embed = new GetRowsQ4K(device, Math.max(8, C * 2));
     this.argmax = new Argmax(device, Math.max(8, C * 4));
     this.kvw = new KvWrite(device, Math.max(64, C * 20));
-    this.attn = new Attention(device, { partialCapacity: Math.max(1024, B * 16), uniformSlots: Math.max(64, C * 20) });
+    this.attn = new Attention(device, {
+      partialCapacity: Math.max(1024, B * 16),
+      uniformSlots: Math.max(64, C * 20),
+      half: device.features.has('shader-f16'),
+      // the tuner checked that a row's lanes share a subgroup (o.tuning.sg)
+      subgroups: !!o.tuning?.sg && o.sgMin >= 16,
+      outF16: o.f16Acts,
+    });
     this.bx = f32(device, 'x', B * HP.dModel);
     this.bh = f32(device, 'h', B * HP.dModel);
     this.bqkv = f32(device, 'qkv', B * HP.qkv);
@@ -185,9 +199,11 @@ export class Engine {
     const readbacks = [probe, ...Array.from({ length: depth - 1 }, () => new Readback(device, cap))];
     // the paths this device can run, the default first
     const paths: Path[] = navigator.gpu.wgslLanguageFeatures.has('packed_4x8_integer_dot_product') ? ['dp4a', 'f32', 'f16'] : ['f32', 'f16'];
-    if (device.features.has('shader-f16')) paths.push('half');
+    const hasF16 = device.features.has('shader-f16');
+    if (hasF16) paths.push('half');
     // subgroup kernels need the feature and the smallest subgroup size the device may use
     const sgMin = device.features.has('subgroups') ? ((device as any).adapterInfo?.subgroupMinSize ?? 0) : 0;
+    const sgMax = device.features.has('subgroups') ? ((device as any).adapterInfo?.subgroupMaxSize ?? 0) : 0;
     const forced = opts.path ?? (opts.dp4a === undefined ? undefined : opts.dp4a ? 'dp4a' : 'f32');
     if (forced && !paths.includes(forced)) throw new Error(`matmul path ${forced} is not available on this device`);
     // a saved tuning only counts if its path still runs here (and is the forced one, if any)
@@ -195,10 +211,11 @@ export class Engine {
     if (opts.tuning !== false && !tuning) {
       // every matrix, in forward-pass order
       const weights = [...model.layers.flatMap((l) => [l.qkv, l.attnOut, l.up, l.down]), model.output];
-      tuning = await MatVec.tune(device, weights, forced ? [forced] : paths, sgMin);
+      tuning = await MatVec.tune(device, weights, forced ? [forced] : paths, sgMin, hasF16);
     }
     const path = forced ?? tuning?.path ?? paths[0];
-    return new Engine(device, model, readbacks, { slots, ctx: opts.ctx ?? 4096, maxBatch: opts.maxBatch ?? 64, path, chain, depth, readbackMs, tuning, sgMin });
+    const f16Acts = hasF16 && (path === 'f16' || path === 'half');
+    return new Engine(device, model, readbacks, { slots, ctx: opts.ctx ?? 4096, maxBatch: opts.maxBatch ?? 64, path, chain, depth, readbackMs, tuning, sgMin, sgMax, f16Acts });
   }
 
   // Median time from submit to values for a trivial readback (Chrome ~3ms, Firefox ~100ms).
@@ -359,7 +376,8 @@ export class Engine {
     if (m && m < n) {
       // only some rows need logits: gather their final-normed rows first
       pass.end();
-      need.forEach((ri, i) => enc.copyBufferToBuffer(this.bh, ri * D * 4, this.bhl, i * D * 4, D * 4));
+      const e = this.f16Acts ? 2 : 4; // bytes per value
+      need.forEach((ri, i) => enc.copyBufferToBuffer(this.bh, ri * D * e, this.bhl, i * D * e, D * e));
       pass = enc.beginComputePass();
     }
     if (m) {
@@ -400,7 +418,7 @@ export class Engine {
     const D = HP.dModel;
     const L = this.model.layers;
     this.embed.encode(pass, { table: { buffer: this.model.tokEmbd, rows: HP.vocab, k: D }, ids, out: { buffer: this.bx }, n });
-    this.norm.encode(pass, { x: { buffer: this.bx, tokenStride: D }, out: { buffer: this.bh, tokenStride: D }, w: { buffer: L[0].attnNorm }, n, dim: D });
+    this.norm.encode(pass, { x: { buffer: this.bx, tokenStride: D }, out: { buffer: this.bh, tokenStride: D, half: this.f16Acts }, w: { buffer: L[0].attnNorm }, n, dim: D });
     for (let l = 0; l < HP.layers; l++) {
       const ly = L[l], kv = this.kv[l];
       this.matmul(pass, ly.qkv, this.bh, D, n, this.bqkv);
@@ -418,10 +436,10 @@ export class Engine {
         w: { buffer: ly.postAttnNorm },
         n,
         dim: D,
-        next: { w: { buffer: ly.ffnNorm }, out: { buffer: this.bh, stride: D } },
+        next: { w: { buffer: ly.ffnNorm }, out: { buffer: this.bh, stride: D, half: this.f16Acts } },
       });
       this.matmul(pass, ly.up, this.bh, D, n, this.bu);
-      this.swiglu.encode(pass, { u: { buffer: this.bu }, g: { buffer: this.bg }, n, ff: HP.ffn });
+      this.swiglu.encode(pass, { u: { buffer: this.bu }, g: { buffer: this.bg, half: this.f16Acts }, n, ff: HP.ffn });
       this.matmul(pass, ly.down, this.bg, HP.ffn, n, this.bo);
       this.addNorm.encode(pass, {
         x: { buffer: this.bx, stride: D },
@@ -430,7 +448,7 @@ export class Engine {
         n,
         dim: D,
         // the next layer's attn_norm, or output_norm after the last layer
-        next: { w: { buffer: l + 1 < HP.layers ? L[l + 1].attnNorm : this.model.outputNorm }, out: { buffer: this.bh, stride: D } },
+        next: { w: { buffer: l + 1 < HP.layers ? L[l + 1].attnNorm : this.model.outputNorm }, out: { buffer: this.bh, stride: D, half: this.f16Acts } },
       });
     }
   }

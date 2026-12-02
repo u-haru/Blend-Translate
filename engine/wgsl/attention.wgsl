@@ -30,6 +30,18 @@
 // With splits == 1 the workgroup normalizes and writes dst directly; otherwise it writes its
 // unnormalized partial (acc[128], m, l per head) and attention_combine.wgsl merges the splits.
 // All softmax arithmetic is f32.
+//
+// Variants: HALF (shader-f16) keeps q as f16 and computes the q.k dots in f16 (summed in f32);
+// SUBGROUPS takes each head's tile max with subgroup shuffles (its 16 lanes are consecutive
+// invocations; needs subgroups of >= 16); OUT_F16 writes dst as f16 (pairs packed in u32, offsets
+// and strides in halves).
+
+#ifdef HALF
+enable f16;
+#endif
+#ifdef SUBGROUPS
+enable subgroups;
+#endif
 
 struct Params {
     n: u32,
@@ -50,7 +62,11 @@ struct Params {
 @group(0) @binding(1) var<storage, read_write> tok: array<u32>;
 @group(0) @binding(2) var<storage, read_write> kc: array<vec4<u32>>;
 @group(0) @binding(3) var<storage, read_write> vc: array<u32>;
+#ifdef OUT_F16
+@group(0) @binding(4) var<storage, read_write> dst: array<u32>;
+#else
 @group(0) @binding(4) var<storage, read_write> dst: array<f32>;
+#endif
 // [t][split][head][64] accumulator pairs (dims 2i, 2i+1), and [t][split][head] (max, sum)
 @group(0) @binding(5) var<storage, read_write> part: array<vec2<f32>>;
 @group(0) @binding(6) var<storage, read_write> part_ml: array<vec2<f32>>;
@@ -60,7 +76,25 @@ const TILE: u32 = 64u;
 const NEG: f32 = -3.0e38; // "minus infinity"; masked scores are exactly NEG
 
 // 16 KiB in all (the core limit), so the small things share these arrays:
+#ifdef HALF
+// [head][16] x 8 f16 (dims 8c..8c+7, pairs packed as in a K row), times scale; then p.v partials
+// (f32 bits)
+var<workgroup> q_sh: array<vec4<u32>, 512>;
+fn qget(i: u32) -> vec4<f32> {
+    return bitcast<vec4<f32>>(q_sh[i]);
+}
+fn qset(i: u32, v: vec4<f32>) {
+    q_sh[i] = bitcast<vec4<u32>>(v);
+}
+#else
 var<workgroup> q_sh: array<vec4<f32>, 512>; // [head][32] vec4, times scale; at the end p.v partials
+fn qget(i: u32) -> vec4<f32> {
+    return q_sh[i];
+}
+fn qset(i: u32, v: vec4<f32>) {
+    q_sh[i] = v;
+}
+#endif
 var<workgroup> s_sh: array<f32, 1024>;      // [head][64] probabilities; also partial max / sums
 // 16 K rows of a 16-key step, vec4 c of row r at r * 16 + (c ^ r) (swizzled: the 16 rows read at
 // one c hit different banks). Also the tile range at the start, per-head exp(m_old - m_new) as
@@ -72,9 +106,15 @@ fn qk(h: u32, j: u32) -> f32 {
     var acc = 0.0;
     for (var c = 0u; c < 16u; c++) {
         let w = kt[j * 16u + (c ^ j)];
+#ifdef HALF
+        let q = q_sh[h * 16u + c];
+        acc += f32(dot(bitcast<vec4<f16>>(q.xy), bitcast<vec4<f16>>(w.xy))) +
+               f32(dot(bitcast<vec4<f16>>(q.zw), bitcast<vec4<f16>>(w.zw)));
+#else
         let o = h * 32u + 2u * c;
         acc += dot(q_sh[o], vec4<f32>(unpack2x16float(w.x), unpack2x16float(w.y))) +
                dot(q_sh[o + 1u], vec4<f32>(unpack2x16float(w.z), unpack2x16float(w.w)));
+#endif
     }
     return acc;
 }
@@ -121,9 +161,17 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nwg: vec3
         kt[0] = vec4<u32>(t0, min(t0 + per, tiles), 0u, 0u);
     }
     let qb = (t * P.qkv_stride + P.q_off) / 4u;
+#ifdef HALF
+    {
+        let a = clamp(qkv[qb + 2u * tid] * P.scale, vec4<f32>(-65504.0), vec4<f32>(65504.0));
+        let b = clamp(qkv[qb + 2u * tid + 1u] * P.scale, vec4<f32>(-65504.0), vec4<f32>(65504.0));
+        q_sh[tid] = vec4<u32>(pack2x16float(a.xy), pack2x16float(a.zw), pack2x16float(b.xy), pack2x16float(b.zw));
+    }
+#else
     for (var i = tid; i < 512u; i += 256u) {
         q_sh[i] = qkv[qb + i] * P.scale;
     }
+#endif
     // the tile range must be uniform: the loop below has barriers
     let tr = workgroupUniformLoad(&kt[0]).xy;
     workgroupBarrier(); // before kt is overwritten
@@ -211,6 +259,13 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nwg: vec3
         }
 
         // softmax of head h: tile max, new running max, probabilities, rescale factor
+#ifdef SUBGROUPS
+        var mx = max(max(sc.x, sc.y), max(sc.z, sc.w));
+        mx = max(mx, subgroupShuffleXor(mx, 8u));
+        mx = max(mx, subgroupShuffleXor(mx, 4u));
+        mx = max(mx, subgroupShuffleXor(mx, 2u));
+        mx = max(mx, subgroupShuffleXor(mx, 1u));
+#else
         s_sh[tid] = max(max(sc.x, sc.y), max(sc.z, sc.w));
         workgroupBarrier();
         var mx = NEG;
@@ -218,6 +273,7 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nwg: vec3
             mx = max(mx, s_sh[h * 16u + i]);
         }
         workgroupBarrier();
+#endif
         let m_new = max(m_soft, mx);
         let alpha = select(exp(m_soft - m_new), 0.0, m_soft <= NEG);
         m_soft = m_new;
@@ -261,31 +317,31 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nwg: vec3
     for (var qd = 3u; qd > 0u; qd--) {
         if (g == qd) {
             if (qd < 3u) {
-                a0 += q_sh[o].xy;
-                a1 += q_sh[o].zw;
-                a2 += q_sh[o + 64u].xy;
-                a3 += q_sh[o + 64u].zw;
-                a4 += q_sh[o + 128u].xy;
-                a5 += q_sh[o + 128u].zw;
-                a6 += q_sh[o + 192u].xy;
-                a7 += q_sh[o + 192u].zw;
-                a8 += q_sh[o + 256u].xy;
-                a9 += q_sh[o + 256u].zw;
-                a10 += q_sh[o + 320u].xy;
-                a11 += q_sh[o + 320u].zw;
-                a12 += q_sh[o + 384u].xy;
-                a13 += q_sh[o + 384u].zw;
-                a14 += q_sh[o + 448u].xy;
-                a15 += q_sh[o + 448u].zw;
+                a0 += qget(o).xy;
+                a1 += qget(o).zw;
+                a2 += qget(o + 64u).xy;
+                a3 += qget(o + 64u).zw;
+                a4 += qget(o + 128u).xy;
+                a5 += qget(o + 128u).zw;
+                a6 += qget(o + 192u).xy;
+                a7 += qget(o + 192u).zw;
+                a8 += qget(o + 256u).xy;
+                a9 += qget(o + 256u).zw;
+                a10 += qget(o + 320u).xy;
+                a11 += qget(o + 320u).zw;
+                a12 += qget(o + 384u).xy;
+                a13 += qget(o + 384u).zw;
+                a14 += qget(o + 448u).xy;
+                a15 += qget(o + 448u).zw;
             }
-            q_sh[o] = vec4<f32>(a0, a1);
-            q_sh[o + 64u] = vec4<f32>(a2, a3);
-            q_sh[o + 128u] = vec4<f32>(a4, a5);
-            q_sh[o + 192u] = vec4<f32>(a6, a7);
-            q_sh[o + 256u] = vec4<f32>(a8, a9);
-            q_sh[o + 320u] = vec4<f32>(a10, a11);
-            q_sh[o + 384u] = vec4<f32>(a12, a13);
-            q_sh[o + 448u] = vec4<f32>(a14, a15);
+            qset(o, vec4<f32>(a0, a1));
+            qset(o + 64u, vec4<f32>(a2, a3));
+            qset(o + 128u, vec4<f32>(a4, a5));
+            qset(o + 192u, vec4<f32>(a6, a7));
+            qset(o + 256u, vec4<f32>(a8, a9));
+            qset(o + 320u, vec4<f32>(a10, a11));
+            qset(o + 384u, vec4<f32>(a12, a13));
+            qset(o + 448u, vec4<f32>(a14, a15));
         }
         if (qd == 3u && lane == 0u) {
             var l = 0.0;
@@ -299,14 +355,14 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nwg: vec3
     if (g != 0u) {
         return;
     }
-    let s0 = q_sh[o];
-    let s1 = q_sh[o + 64u];
-    let s2 = q_sh[o + 128u];
-    let s3 = q_sh[o + 192u];
-    let s4 = q_sh[o + 256u];
-    let s5 = q_sh[o + 320u];
-    let s6 = q_sh[o + 384u];
-    let s7 = q_sh[o + 448u];
+    let s0 = qget(o);
+    let s1 = qget(o + 64u);
+    let s2 = qget(o + 128u);
+    let s3 = qget(o + 192u);
+    let s4 = qget(o + 256u);
+    let s5 = qget(o + 320u);
+    let s6 = qget(o + 384u);
+    let s7 = qget(o + 448u);
     a0 += s0.xy;
     a1 += s0.zw;
     a2 += s1.xy;
@@ -369,6 +425,10 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nwg: vec3
 
 fn store_out(i: u32, a: vec2<f32>, h: u32) {
     let inv = 1.0 / bitcast<f32>(kt[h].y);
+#ifdef OUT_F16
+    dst[i / 2u] = pack2x16float(clamp(a * inv, vec2<f32>(-65504.0), vec2<f32>(65504.0)));
+#else
     dst[i] = a.x * inv;
     dst[i + 1u] = a.y * inv;
+#endif
 }
