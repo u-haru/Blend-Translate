@@ -62,6 +62,8 @@ type StepRow = { seq: Pending; slot: number; pos: number; token: number; from: n
 // Where a sequence stands on the GPU, i.e. counting submits still in flight.
 type Cursor = { seq: Pending; pos: number; from: number | null; produced: number };
 
+const KV_ROW = HP.headDim * 2; // bytes per cache row (one f16 key or value head)
+
 const f32 = (device: GPUDevice, label: string, floats: number) =>
   device.createBuffer({ label, size: Math.max(16, floats * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
 
@@ -79,9 +81,15 @@ export class Engine {
   readonly tuning: Tuning | null; // matmul kernel choices (null: the built-in rule)
   readonly tokenizer: Tokenizer;
   readonly window: number; // ring rows of window layers: 2048 + maxBatch (a chunk must not overwrite keys it still reads)
-  stats = { steps: 0, tokens: 0, generated: 0, encodeMs: 0, waitMs: 0, byN: new Map<number, { steps: number; encodeMs: number; waitMs: number }>() };
+  stats = { steps: 0, tokens: 0, generated: 0, reused: 0, copied: 0, encodeMs: 0, waitMs: 0, byN: new Map<number, { steps: number; encodeMs: number; waitMs: number }>() };
 
   private active: (Pending | null)[];
+  // Prompt prefixes whose keys and values sit in each slot's cache (rows 0..written), from its
+  // latest request: a new prompt that starts the same way (every prompt shares a fixed head, a
+  // sentence's phrases share the sentence as context) reuses them instead of computing them again.
+  private hist: ({ tokens: number[]; cur: Cursor } | null)[];
+  private copies: { from: number; to: number; rows: number }[] = []; // cache rows to copy before the next submit
+  private bcopy: GPUBuffer; // copies go through it (a buffer can't be copied into itself)
   private queue: Pending[] = [];
   private running = false;
 
@@ -135,6 +143,7 @@ export class Engine {
     this.window = HP.window + o.maxBatch;
     this.tokenizer = Tokenizer.fromGguf(model.gguf.meta);
     this.active = Array(o.slots).fill(null);
+    this.hist = Array(o.slots).fill(null);
     const B = o.maxBatch;
     // uniform slots: every encode in a submit takes one, and a chained submit holds `chain` steps.
     // Matvec: per matrix, groups of 8 rows × (a q8 quantize + one encode per weight chunk). Step 0
@@ -183,10 +192,11 @@ export class Engine {
     this.bmeta = f32(device, 'meta', C * B * 2);
     const scratch = MatVec.scratchBytes(o.path, HP.ffn, 8); // the widest input is ffn_down's 6144
     this.bscratch = scratch ? device.createBuffer({ label: 'matmul input', size: scratch, usage: GPUBufferUsage.STORAGE }) : null;
+    this.bcopy = device.createBuffer({ label: 'cache copy', size: HP.window * KV_ROW, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     this.kv = Array.from({ length: HP.layers }, (_, l) => {
       const rows = isFull(l) ? o.ctx : this.window;
       const bytes = o.slots * rows * HP.headDim * 2;
-      const buf = (kind: string) => device.createBuffer({ label: `${kind}cache ${l}`, size: bytes, usage: GPUBufferUsage.STORAGE });
+      const buf = (kind: string) => device.createBuffer({ label: `${kind}cache ${l}`, size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
       return { k: buf('k'), v: buf('v'), rows, ring: rows, window: isFull(l) ? 0 : HP.window };
     });
   }
@@ -296,12 +306,7 @@ export class Engine {
     };
     try {
       for (;;) {
-        for (let s = 0; s < this.slots && this.queue.length; s++)
-          if (!this.active[s]) {
-            const q = this.queue.shift()!;
-            this.active[s] = q;
-            cur[s] = { seq: q, pos: 0, from: null, produced: 0 };
-          }
+        while (this.queue.length && this.active.includes(null)) this.assign(this.queue.shift()!, cur);
         const rows = flights.length < this.depth ? this.plan(cur) : [];
         if (rows.length) {
           const logit = rows.filter((r) => r.logits);
@@ -335,6 +340,38 @@ export class Engine {
     } finally {
       this.running = false;
     }
+  }
+
+  // Starts q in a free slot, skipping the prompt prefix some slot's cache already holds: in place if
+  // the free slot has it, else copied there (copies run at the start of the next submit, after the
+  // submits that wrote them). Rows count only while the slot's sequence stayed under the window
+  // layers' ring (past it, later positions overwrite early rows), and the last prompt token is always
+  // computed, for its logits.
+  private assign(q: Pending, cur: (Cursor | null)[]) {
+    const valid = (s: number) => {
+      const h = this.hist[s];
+      if (!h || h.cur.pos > this.window) return 0;
+      const n = Math.min(h.cur.pos, h.tokens.length, q.prompt.length - 1, HP.window);
+      let i = 0;
+      while (i < n && h.tokens[i] === q.prompt[i]) i++;
+      return i;
+    };
+    const lcp = this.hist.map((_, s) => valid(s));
+    const free = [...lcp.keys()].filter((s) => !this.active[s]);
+    const src = lcp.indexOf(Math.max(...lcp));
+    // in place if a free slot has the longest prefix; else the free slot whose prefix is shortest
+    const slot = free.find((s) => lcp[s] === lcp[src]) ?? free.reduce((a, s) => (lcp[s] < lcp[a] ? s : a));
+    let start = lcp[slot];
+    if (lcp[src] > start && lcp[src] >= 4) {
+      this.copies.push({ from: src, to: slot, rows: lcp[src] });
+      this.stats.copied += lcp[src];
+      start = lcp[src];
+    }
+    const c: Cursor = { seq: q, pos: start, from: null, produced: 0 };
+    this.active[slot] = q;
+    cur[slot] = c;
+    this.hist[slot] = { tokens: q.prompt, cur: c };
+    this.stats.reused += start;
   }
 
   // The first step of the next submit: every generating sequence's next token, then prompt tokens
@@ -381,6 +418,14 @@ export class Engine {
     const maxPos = Math.max(...rows.map((r) => r.pos));
 
     const enc = d.createCommandEncoder();
+    // prompt prefixes copied from other slots (see assign)
+    for (const c of this.copies)
+      for (const kv of this.kv)
+        for (const b of [kv.k, kv.v]) {
+          enc.copyBufferToBuffer(b, c.from * kv.rows * KV_ROW, this.bcopy, 0, c.rows * KV_ROW);
+          enc.copyBufferToBuffer(this.bcopy, 0, b, c.to * kv.rows * KV_ROW, c.rows * KV_ROW);
+        }
+    this.copies = [];
     // generating rows: their token is the previous submit's argmax, still on the GPU
     rows.forEach((r, i) => r.from !== null && enc.copyBufferToBuffer(this.bids, r.from * 4, this.btok, i * 4, 4));
     let pass = enc.beginComputePass();

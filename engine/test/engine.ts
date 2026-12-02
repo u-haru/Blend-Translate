@@ -77,7 +77,8 @@ async function main() {
   const timing = { ms: +ms.toFixed(0), steps, msPerStep: +(ms / steps).toFixed(2), generated, tokPerSec: +((generated / ms) * 1000).toFixed(1) };
   log(`${q.get('mode') ?? 'parallel'}: ${JSON.stringify(timing)}${gpuError ? ` GPU ERROR ${gpuError}` : ''}`);
   const byN = Object.fromEntries([...engine.stats.byN].sort((a, b) => a[0] - b[0]).map(([n, b]) => [n, { steps: b.steps, encodeMs: +(b.encodeMs / b.steps).toFixed(2), waitMs: +(b.waitMs / b.steps).toFixed(2) }]));
-  (window as any).__result = { tuning: engine.tuning, chain: engine.chain, depth: engine.depth, readbackMs: engine.readbackMs, byN, ok: cases.every((c) => c.ok) && !gpuError, gpuError, path: engine.path, tLoad, timing, cases };
+  log(`prompt tokens reused: ${engine.stats.reused} (${engine.stats.copied} copied from another slot)`);
+  (window as any).__result = { reused: engine.stats.reused, copied: engine.stats.copied, tuning: engine.tuning, chain: engine.chain, depth: engine.depth, readbackMs: engine.readbackMs, byN, ok: cases.every((c) => c.ok) && !gpuError, gpuError, path: engine.path, tLoad, timing, cases };
 }
 
 main().catch((e) => {

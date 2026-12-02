@@ -158,6 +158,13 @@ EOS/EOT/EOM or max_tokens.
 - Weights stay in ggml's block layout (Q4_K 144-byte blocks, Q6_K 210-byte blocks). Matrices
   larger than the binding limit (only `output`) are bound in row chunks.
 - Matrix × vector for 1..8 tokens: `wgsl/mul_mat_vec_k.wgsl` (see its header; f32 or q8_1 input).
+- Matrix × many tokens (prompts): `wgsl/mul_mat_k.wgsl`, a tiled GEMM (64 rows × 32 tokens per
+  workgroup) that dequantizes each weight once per 32 tokens; used from the token count where the
+  tuner measured it faster than the matvec in groups of 8 (`Gemm.tune`, never on some GPUs).
+- Prompt prefix reuse: a new request starts after the longest prompt prefix whose K/V rows some
+  slot's cache still holds (in place, or copied between slots through a staging buffer at the
+  start of the next submit). The last prompt token is always computed; a slot whose sequence went
+  past the window ring is not used (its early rows were overwritten).
 - Shaders use ggml's preprocessor subset: `#ifdef/#ifndef/#else/#endif` and `NAME=value`
   defines (see `kernels/common.ts`).
 
