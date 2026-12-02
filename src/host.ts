@@ -99,13 +99,6 @@ function drop(job: Job) {
   queue = queue.filter((j) => j !== job);
   job.done(null);
 }
-// Drops a tab's waiting jobs for these requests (JSON [tgt, text, ctx], as content.ts keys them):
-// their paragraph scrolled out of view. Running ones finish.
-export function cancelJobs(tab: number, keys: unknown) {
-  if (!Array.isArray(keys)) return;
-  const set = new Set(keys);
-  queue = queue.filter((j) => (j.tab === tab && set.has(JSON.stringify([j.tgt, j.text, j.ctx ?? null])) ? j.done(null) : true));
-}
 // Drops a tab's waiting jobs (the up to SLOTS running ones finish).
 export function dropTab(tab: number | undefined) {
   if (tab !== undefined) queue = queue.filter((j) => (j.tab === tab ? j.done(null) : true));
