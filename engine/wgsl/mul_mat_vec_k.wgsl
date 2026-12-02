@@ -244,12 +244,28 @@ fn dot8(w: V4, x: X8) -> S8 {
     return s;
 }
 
+#ifdef HALF
+// Small integers to f16 without conversions: or-ing 0x6400 (1024.0) into a half whose low bits
+// hold b < 1024 gives exactly 1024 + b. `lo` has the even bytes' values in bits 0..9 and 16..25,
+// `hi` the odd ones'; the result is (b0, b1, b2, b3) - off, exact.
+fn h4(lo: u32, hi: u32, off: f16) -> vec4<f16> {
+    let a = bitcast<vec2<f16>>(lo | 0x64006400u);
+    let b = bitcast<vec2<f16>>(hi | 0x64006400u);
+    return vec4<f16>(a.x, b.x, a.y, b.y) - vec4<f16>(1024.0h + off);
+}
+#endif
+
 #ifdef Q4_K
 // One weight row's contribution from qs word i of group j: 4 values of each sub-block.
 fn row_q4(bw: u32, j: u32, i: u32, c: V4, xl: X8, xh: X8) -> S8 {
     let w = src0[bw + 4u + 8u * j + i];
+#ifdef HALF
+    let wl = h4(w & 0x000F000Fu, (w >> 8u) & 0x000F000Fu, 0.0h) * c.x - c.z;
+    let wh = h4((w >> 4u) & 0x000F000Fu, (w >> 12u) & 0x000F000Fu, 0.0h) * c.y - c.w;
+#else
     let wl = bytes4(w, 0u, 15u) * c.x - c.z;
     let wh = bytes4(w, 4u, 15u) * c.y - c.w;
+#endif
     return add8(dot8(wl, xl), dot8(wh, xh));
 }
 #endif
@@ -264,8 +280,16 @@ fn row_q6(blk: u32, j: u32, i: u32, c: V4, hi: bool, x1: X8, x2: X8) -> S8 {
     let qb = word_at(blk + 64u * h + 32u + lq + 4u * i);
     let qh = word_at(blk + 128u + 32u * h + lq + 4u * i);
     let sh = select(0u, 4u, hi);
+#ifdef HALF
+    // the 6-bit values (4 low bits | 2 high bits << 4), one per byte, then minus 32
+    let q1 = ((qa >> sh) & 0x0F0F0F0Fu) | (((qh >> sh) & 0x03030303u) << 4u);
+    let q2 = ((qb >> sh) & 0x0F0F0F0Fu) | (((qh >> (sh + 2u)) & 0x03030303u) << 4u);
+    let w1 = h4(q1 & 0x00FF00FFu, (q1 >> 8u) & 0x00FF00FFu, 32.0h) * select(c.x, c.z, hi);
+    let w2 = h4(q2 & 0x00FF00FFu, (q2 >> 8u) & 0x00FF00FFu, 32.0h) * select(c.y, c.w, hi);
+#else
     let w1 = (bytes4(qa, sh, 15u) + 16.0 * bytes4(qh, sh, 3u) - 32.0) * select(c.x, c.z, hi);
     let w2 = (bytes4(qb, sh, 15u) + 16.0 * bytes4(qh, sh + 2u, 3u) - 32.0) * select(c.y, c.w, hi);
+#endif
     return add8(dot8(w1, x1), dot8(w2, x2));
 }
 #endif
